@@ -62,7 +62,7 @@ st.html(
     </style>
     <section class="hero">
         <h1>AI Music Animator</h1>
-        <p>Превратите песню в романтическую историю на экране телефона.</p>
+        <p>Превратите песню в короткий вертикальный фильм. Сюжет и визуальная подача меняются от ролика к ролику.</p>
     </section>
     """
 )
@@ -86,7 +86,7 @@ st.html('<p class="step-label">02 &nbsp; Автоматическая истор
 if st.button("✦  СОЗДАТЬ МОЙ РОЛИК", type="primary", width="stretch", disabled=not track_data):
     clear_analysis()
     clear_video()
-    with st.spinner("Слушаю музыку, ищу ритм и подбираю лучший момент…"):
+    with st.spinner("Слушаю музыку, ищу выразительный момент и признаки вокала…"):
         try:
             analysis = analyze_audio(track_data)
             fragment = select_fragment(analysis, VIDEO_SECONDS)
@@ -123,6 +123,10 @@ if fragment_result is not None:
     st.subheader("Выбранный фрагмент")
     st.caption(f"С {fragment.start_seconds:.2f} по {fragment.end_seconds:.2f} с от начала трека")
     st.audio(preview, format="audio/wav")
+    st.caption(
+        "При выборе учитываются ритм, энергия и примерные признаки вокала. Это пока "
+        "оценка по звучанию, а не распознавание текста: солирующий инструмент может быть принят за голос."
+    )
 
 video_result = st.session_state.get("video_result")
 if video_result is not None:

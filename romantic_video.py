@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from subprocess import CalledProcessError, PIPE, Popen, run
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -397,6 +398,146 @@ def _draw_player(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], 
     _rounded(draw, (32, 952, int(32 + 476 * progress), 957), c["pink"] if dark else c["accent"], 3)
 
 
+def _draw_poster_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    title, subtitle = story[scene_index]
+    center = (270, 420)
+    pulse = 1 + 0.18 * beat
+    radius = int(125 * pulse)
+    draw.ellipse((center[0]-radius, center[1]-radius, center[0]+radius, center[1]+radius),
+                 outline=c["accent"], width=2)
+    for ray in range(24):
+        angle = math.tau * ray / 24 + second * 0.12
+        inner = radius + 12
+        outer = inner + 18 + int(22 * abs(math.sin(second * 2 + ray)))
+        draw.line((center[0] + math.cos(angle)*inner, center[1] + math.sin(angle)*inner,
+                   center[0] + math.cos(angle)*outer, center[1] + math.sin(angle)*outer),
+                  fill=c["pink"] if ray % 3 == 0 else c["accent_light"], width=3)
+    _draw_heart(draw, center, 130, c["pink"], beat)
+    draw.rectangle((0, 0, WIDTH, 80), fill=c["background"])
+    _text(draw, (32, 28), "MUSIC FILM   /   01—05", c["muted"], 12, True)
+    _text(draw, (32, 650), title, c["ink"], 27, True)
+    _text(draw, (32, 694), subtitle, c["accent"], 18, True)
+    for index in range(38):
+        x = 32 + index * 12
+        height = 8 + int((0.2 + 0.8*abs(math.sin(second*4 + index*.61))) * (16 + beat*22))
+        draw.rounded_rectangle((x, 795-height/2, x+5, 795+height/2), radius=2, fill=c["pink"] if index % 4 == 0 else c["accent"])
+    _rounded(draw, (32, 875, 508, 879), c["outline"], 2)
+    _rounded(draw, (32, 875, 32 + int(476 * (second / VIDEO_SECONDS)), 879), c["pink"], 2)
+
+
+def _draw_dream_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    title, subtitle = story[scene_index]
+    # Flowing translucent ribbons replace the phone UI with a full-frame dream.
+    for layer, base_y in enumerate((290, 380, 485, 600)):
+        points = []
+        for x in range(-20, WIDTH + 30, 8):
+            y = base_y + math.sin(x / (70 + layer*8) + second * (0.55 + layer*.06)) * (24 + beat*13)
+            y += math.sin(x / 43 - second*.4) * 9
+            points.append((x, int(y)))
+        points += [(WIDTH + 20, base_y + 75), (-20, base_y + 75)]
+        draw.polygon(points, fill=c["accent_light"] if layer % 2 == 0 else c["background_glow"])
+    draw.ellipse((172, 238, 368, 434), fill=c["accent_light"], outline=c["outline"], width=2)
+    _draw_heart(draw, (270, 334), 105, c["pink"], beat)
+    rng = random.Random(42)
+    for index in range(30):
+        x = rng.randrange(WIDTH)
+        y = rng.randrange(HEIGHT)
+        radius = 2 + int(2 * abs(math.sin(second + index)))
+        draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=c["white"] if index % 2 else c["accent"])
+    _text(draw, (270, 680), title, c["ink"], 27, True, "ma")
+    _text(draw, (270, 724), subtitle, c["accent"], 18, True, "ma")
+    _text(draw, (270, 808), "✦    СЛЕДУЙ ЗА МЕЛОДИЕЙ    ✦", c["muted"], 12, True, "ma")
+
+
+def _draw_collage_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    title, subtitle = story[scene_index]
+    draw.polygon([(0, 0), (WIDTH, 0), (WIDTH, 230), (0, 390)], fill=c["background_glow"])
+    draw.polygon([(0, 665), (WIDTH, 500), (WIDTH, HEIGHT), (0, HEIGHT)], fill=c["accent_light"])
+    # Offset paper layers and tape make this feel like a handmade scrapbook.
+    _rounded(draw, (48, 194, 492, 716), c["outline"], 4)
+    _rounded(draw, (38, 182, 482, 704), c["white"], 4, c["muted"], 2)
+    draw.rectangle((218, 164, 330, 190), fill=c["pink"])
+    draw.ellipse((150, 282, 390, 522), fill=c["accent_light"], outline=c["accent"], width=3)
+    _draw_heart(draw, (270, 402), 132, c["pink"], beat)
+    _text(draw, (270, 570), title, c["ink"], 24, True, "ma")
+    _text(draw, (270, 610), subtitle, c["accent"], 16, True, "ma")
+    rng = random.Random(310)
+    for index in range(8):
+        x, y = rng.randrange(32, 450), rng.randrange(745, 910)
+        draw.polygon([(x, y), (x+7, y+14), (x, y+28), (x-7, y+14)], fill=c["pink"] if index % 2 else c["accent"])
+    for index in range(34):
+        x = 32 + index*14
+        height = 5 + int(30*abs(math.sin(second*3.1 + index*.56))*(.4 + beat))
+        draw.line((x, 936-height, x, 936), fill=c["accent"], width=4)
+
+
+def _draw_pixel_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    title, subtitle = story[scene_index]
+    tile = 24
+    for x in range(0, WIDTH, tile):
+        draw.line((x, 0, x, HEIGHT), fill=c["outline"], width=1)
+    for y in range(0, HEIGHT, tile):
+        draw.line((0, y, WIDTH, y), fill=c["outline"], width=1)
+    heart = (
+        "..####....####..",
+        ".######..######.",
+        "################",
+        "################",
+        ".##############.",
+        "..############..",
+        "...##########...",
+        "....########....",
+        ".....######.....",
+        "......####......",
+        ".......##.......",
+    )
+    block = 20 + int(6 * beat)
+    start_x = (WIDTH - len(heart[0])*block)//2
+    start_y = 292 + int(math.sin(second*2)*5)
+    for row, line in enumerate(heart):
+        for col, value in enumerate(line):
+            if value == "#":
+                draw.rectangle((start_x+col*block, start_y+row*block,
+                                start_x+(col+1)*block-2, start_y+(row+1)*block-2), fill=c["pink"])
+    _text(draw, (WIDTH//2, 610), title, c["ink"], 24, True, "ma")
+    _text(draw, (WIDTH//2, 653), subtitle, c["accent"], 16, True, "ma")
+    _rounded(draw, (58, 748, 482, 821), c["white"], 2, c["accent"], 2)
+    _text(draw, (WIDTH//2, 762), "♥  PLAYER  ♥", c["pink"], 15, True, "ma")
+    for index in range(24):
+        x = 93 + index*15
+        height = 5 + int(20*abs(math.sin(second*4 + index*.72))*(.45 + beat))
+        draw.rectangle((x, 804-height, x+7, 804), fill=c["accent"])
+    _text(draw, (WIDTH//2, 884), "PRESS  ♥  TO FEEL", c["muted"], 13, True, "ma")
+
+
 def render_frame(
     second: float,
     level: float,
@@ -414,8 +555,17 @@ def render_frame(
     frame = _background(c["background"], c["background_glow"]).copy()
     draw = ImageDraw.Draw(frame)
     scene_index = min(4, int(progress * 5))
-    scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
     pulse = min(1.0, max(0.0, (level * style.pulse_gain - 0.28) / 0.72))
+    if style.layout != "mobile":
+        renderer = {
+            "poster": _draw_poster_direction,
+            "dreamscape": _draw_dream_direction,
+            "collage": _draw_collage_direction,
+            "pixel": _draw_pixel_direction,
+        }[style.layout]
+        renderer(draw, c, second, pulse, scene_index, story)
+        return frame
+    scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
     motion = second * style.motion_speed
     generator = random.Random(style.seed)
     for index in range(18):
@@ -484,7 +634,7 @@ def create_video(
     start, end = fragment.start_seconds, fragment.end_seconds
     excerpt_seconds = end - start
     excerpt = fragment.samples_from(analysis)
-    style = select_visual_style(analysis, fragment)
+    style = select_visual_style(analysis, fragment, variation=uuid4().hex)
     story_id = style.seed % len(STORY_ARCS)
     story = STORY_ARCS[story_id]
     audio = np.clip(excerpt * 0.97, -1.0, 1.0)
