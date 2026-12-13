@@ -4,7 +4,7 @@ import math
 import random
 from collections.abc import Callable
 from colorsys import hsv_to_rgb, rgb_to_hsv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from subprocess import CalledProcessError, PIPE, Popen, run
@@ -704,6 +704,26 @@ def _draw_lyric_artwork(
         _text(draw, (270, y-17), text, c["ink"], int(25*scale), True, "ma")
 
 
+def _style_for_lyric_mood(style: VisualStyle, lyrics: tuple[LyricWord, ...]) -> VisualStyle:
+    """Use clear lyric cues to nudge the color and motion toward the song's mood."""
+    text = " ".join(word.text.casefold() for word in lyrics)
+    moods = (
+        (("люб", "love", "сердц", "нежн", "скуч", "kiss", "kiss"), 0.92, 0.96),
+        (("ноч", "луна", "night", "dark", "тень", "один", "потер"), 0.68, 0.88),
+        (("танц", "party", "dance", "огонь", "взрыв", "бежим", "свобод"), 0.08, 1.16),
+        (("солнц", "лето", "море", "свет", "радост", "sun", "smile"), 0.14, 1.04),
+        (("сон", "мечт", "dream", "тихо", "дыши", "облак", "звезд"), 0.56, 0.82),
+    )
+    for words, hue, motion in moods:
+        if any(word in text for word in words):
+            return replace(
+                style,
+                hue_shift=(style.hue_shift * 0.62 + hue * 0.38) % 1.0,
+                motion_speed=style.motion_speed * motion,
+            )
+    return style
+
+
 def render_frame(
     second: float,
     level: float,
@@ -714,6 +734,8 @@ def render_frame(
     style: VisualStyle = MELODIC,
     duration: float = VIDEO_SECONDS,
     lyrics: tuple[LyricWord, ...] = (),
+    _scene_override: int | None = None,
+    _transitions: bool = True,
 ) -> Image.Image:
     progress = second / duration
     story_second = progress * VIDEO_SECONDS
@@ -721,7 +743,7 @@ def render_frame(
     c = _palette(style.hue_shift, dark)
     frame = _background(c["background"], c["background_glow"]).copy()
     draw = ImageDraw.Draw(frame)
-    scene_index = min(4, int(progress * 5))
+    scene_index = _scene_override if _scene_override is not None else min(4, int(progress * 5))
     pulse = min(1.0, max(0.0, (level * style.pulse_gain - 0.28) / 0.72))
     lyric_message = _lyric_message_at(lyrics, second)
     if style.layout != "mobile":
@@ -763,6 +785,34 @@ def render_frame(
     frame = _apply_camera_motion(frame, second, pulse, style, progress)
     if style.layout != "mobile":
         _draw_lyric_artwork(frame, lyric_message, style, second, c, scene_index)
+    # Reveal every new scene with a short diagonal wipe from the previous one.
+    section_seconds = duration / 5
+    transition_seconds = min(0.42, section_seconds * 0.18)
+    section_position = second % section_seconds
+    if _transitions and scene_index > 0 and section_position < transition_seconds:
+        previous = render_frame(
+            second,
+            level,
+            bpm,
+            story,
+            code,
+            style=style,
+            duration=duration,
+            lyrics=lyrics,
+            _scene_override=scene_index - 1,
+            _transitions=False,
+        )
+        reveal = min(1.0, max(0.0, section_position / transition_seconds))
+        direction = -1 if (style.seed + scene_index) % 2 else 1
+        edge = int(reveal * (WIDTH + 90))
+        mask = Image.new("L", (WIDTH, HEIGHT), 0)
+        mask_draw = ImageDraw.Draw(mask)
+        if direction > 0:
+            mask_draw.polygon(((edge - 45, 0), (WIDTH, 0), (WIDTH, HEIGHT), (edge + 45, HEIGHT)), fill=255)
+        else:
+            reverse_edge = WIDTH - edge
+            mask_draw.polygon(((0, 0), (reverse_edge + 45, 0), (reverse_edge - 45, HEIGHT), (0, HEIGHT)), fill=255)
+        frame = Image.composite(frame, previous, mask)
     return frame
 
 
@@ -812,6 +862,7 @@ def create_video(
         style = style_for_prompt(analysis, fragment, prompt, variation=uuid4().hex)
     else:
         style = visual_style or select_visual_style(analysis, fragment, variation=uuid4().hex)
+    style = _style_for_lyric_mood(style, lyrics)
     story_id = style.seed % len(STORY_ARCS)
     story = STORY_ARCS[story_id]
     audio = np.clip(excerpt * 0.97, -1.0, 1.0)
