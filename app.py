@@ -1,8 +1,6 @@
 from pathlib import Path
+from uuid import uuid4
 
-import librosa
-import numpy as np
-import soundfile
 import streamlit as st
 
 from audio_analysis import AudioReadError, analyze_audio
@@ -51,6 +49,16 @@ st.html(
             letter-spacing: .12em;
             text-transform: uppercase;
         }
+        [data-testid="stAudio"] { margin-bottom: .6rem; }
+        div.stButton > button[kind="primary"] {
+            min-height: 3.25rem;
+            border: 1px solid #ba9de7;
+            border-radius: 16px;
+            background: linear-gradient(110deg, #ac76c3, #8b73dc);
+            font-weight: 750;
+            letter-spacing: .035em;
+            box-shadow: 0 8px 25px rgba(149, 105, 208, .23);
+        }
     </style>
     <section class="hero">
         <h1>AI Music Animator</h1>
@@ -92,23 +100,16 @@ if st.button("✦  СОЗДАТЬ МОЙ РОЛИК", type="primary", width="str
         generation_progress = st.progress(0, text="Пишу сцены для твоей песни…")
         with st.spinner("Собираю сцены и синхронизирую их с музыкой…"):
             try:
-                import time
-
-                started = time.monotonic()
-                progress = 0
-                for frame_progress in create_video(
+                result = create_video(
                     analysis,
-                    track_data,
-                    Path(__file__).parent / "output" / f"love-story-{int(time.time())}.mp4",
+                    Path(__file__).parent / "output" / f"love-story-{uuid4().hex}.mp4",
                     fragment=fragment,
-                ):
-                    progress = max(progress, frame_progress)
-                    generation_progress.progress(progress, text="Рисую анимированные сцены…")
-                if time.monotonic() - started < 0.1:
-                    generation_progress.progress(100, text="Готово!")
-                else:
-                    generation_progress.progress(100, text="Ролик готов!")
-                st.session_state["video_result"] = create_video.last_result
+                    on_progress=lambda percent: generation_progress.progress(
+                        percent, text="Рисую анимированные сцены…"
+                    ),
+                )
+                generation_progress.progress(100, text="Ролик готов!")
+                st.session_state["video_result"] = result
             except RuntimeError as error:
                 generation_progress.empty()
                 st.error(str(error))
@@ -126,9 +127,10 @@ if fragment_result is not None:
 video_result = st.session_state.get("video_result")
 if video_result is not None:
     st.success("Твоя история готова к просмотру и публикации.")
+    st.caption(f"Стиль · {video_result.style_name}")
     st.video(video_result.path.read_bytes())
     st.caption(
-        f"Вертикальный MP4 · 1080 × 1920 · {video_result.duration_seconds:.1f} с · "
+        f"Вертикальный MP4 · 9:16 · 1080 × 1920 · {video_result.duration_seconds:.1f} с · "
         f"момент трека {video_result.start_seconds:.1f}–{video_result.end_seconds:.1f} с"
     )
     st.download_button(

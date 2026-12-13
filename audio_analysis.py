@@ -15,6 +15,7 @@ class AudioAnalysis:
     samples: np.ndarray
     sample_rate: int
     rhythmic_strength: float
+    onset_times: tuple[float, ...] = ()
 
 
 class AudioReadError(Exception):
@@ -40,6 +41,14 @@ def analyze_audio(track_data: bytes) -> AudioAnalysis:
         onset_envelope = librosa.onset.onset_strength(
             y=samples, sr=sample_rate, hop_length=hop_length
         )
+        onset_frames = librosa.onset.onset_detect(
+            onset_envelope=onset_envelope,
+            sr=sample_rate,
+            hop_length=hop_length,
+            wait=round(0.15 * sample_rate / hop_length),
+        )
+        # Peak picking normalizes the envelope, so discard tiny changes in the original scale.
+        onset_frames = onset_frames[onset_envelope[onset_frames] >= 0.25]
         raw_tempo, beats = librosa.beat.beat_track(
             onset_envelope=onset_envelope,
             sr=sample_rate,
@@ -49,13 +58,14 @@ def analyze_audio(track_data: bytes) -> AudioAnalysis:
     except (soundfile.SoundFileError, ParameterError) as error:
         raise AudioReadError("Не удалось прочитать аудио. Попробуйте другой MP3 или WAV.") from error
 
+    onset_times = tuple((onset_frames * hop_length / sample_rate).tolist())
     if not beats.size:
-        return AudioAnalysis(duration_seconds, None, (), samples, sample_rate, 0.0)
+        return AudioAnalysis(duration_seconds, None, (), samples, sample_rate, 0.0, onset_times)
 
     raw_tempo = float(raw_tempo.item())
     rhythmic_strength = float(np.sqrt(np.mean(onset_envelope**2)))
     if rhythmic_strength < 0.04:
-        return AudioAnalysis(duration_seconds, None, (), samples, sample_rate, rhythmic_strength)
+        return AudioAnalysis(duration_seconds, None, (), samples, sample_rate, rhythmic_strength, onset_times)
 
     tempo = raw_tempo
     autocorrelation = librosa.autocorrelate(onset_envelope)
@@ -70,4 +80,6 @@ def analyze_audio(track_data: bytes) -> AudioAnalysis:
             period = max(candidate_periods, key=lambda value: autocorrelation[value])
             tempo = 60 * sample_rate / (period * hop_length)
 
-    return AudioAnalysis(duration_seconds, tempo, tuple(beats.tolist()), samples, sample_rate, rhythmic_strength)
+    return AudioAnalysis(
+        duration_seconds, tempo, tuple(beats.tolist()), samples, sample_rate, rhythmic_strength, onset_times
+    )
