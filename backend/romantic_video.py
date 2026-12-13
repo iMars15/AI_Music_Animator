@@ -602,6 +602,96 @@ def _draw_kinetic_direction(
     draw.rectangle((0, 0, WIDTH, 9), fill=c["pink"])
 
 
+def _draw_chat_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    """A lyric conversation made of floating message cards, without a phone frame."""
+    title, subtitle = story[scene_index]
+    drift = int(math.sin(second * 2.4) * 12)
+    draw.ellipse((355, 115, 620, 380), fill=c["background_glow"])
+    draw.ellipse((-110, 630, 190, 930), fill=c["accent_light"])
+    _text(draw, (38, 100), "A CONVERSATION IN SOUND", c["muted"], 13, True)
+    _rounded(draw, (42, 202+drift, 430, 326+drift), c["white"], 28, c["outline"], 2)
+    draw.polygon(((70, 307+drift), (91, 307+drift), (70, 333+drift)), fill=c["white"])
+    _text(draw, (70, 226+drift), title, c["ink"], 26, True)
+    _text(draw, (72, 272+drift), "♪    " + subtitle, c["accent"], 15, True)
+    _rounded(draw, (125, 382-drift, 498, 486-drift), c["accent_light"], 26)
+    draw.polygon(((466, 466-drift), (487, 466-drift), (487, 493-drift)), fill=c["accent_light"])
+    _text(draw, (154, 402-drift), "THE BEAT REPLIES", c["muted"], 12, True)
+    for index in range(24):
+        x = 168 + index * 12
+        height = 7 + int((9 + beat*24) * abs(math.sin(second*4.2 + index*.61)))
+        draw.rounded_rectangle((x, 462-height, x+5, 462+height), radius=2,
+                               fill=c["pink"] if index % 4 == 0 else c["accent"])
+    _rounded(draw, (42, 558, 335, 620), c["white"], 22)
+    _text(draw, (66, 579), "…", c["accent"], 23, True)
+    for dot in range(3):
+        y = 588 + int(3 * math.sin(second*5 + dot))
+        draw.ellipse((244+dot*17, y, 252+dot*17, y+8), fill=c["muted"])
+
+
+def _draw_dancing_figure(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    ground: int,
+    second: float,
+    phase: float,
+    color: tuple[int, int, int],
+    accent: tuple[int, int, int],
+) -> None:
+    bob = int(math.sin(second*4 + phase) * 10)
+    head_y = ground - 206 + bob
+    shoulder_y = ground - 160 + bob
+    hip_y = ground - 75 + bob
+    draw.ellipse((x-30, head_y-30, x+30, head_y+30), fill=accent)
+    # Hair, eyes and a simple outlined torso make the figures read as characters.
+    draw.arc((x-32, head_y-34, x+32, head_y+20), 180, 350, fill=color, width=9)
+    circle_ink = (39, 31, 54)
+    draw.ellipse((x-12, head_y-1, x-7, head_y+4), fill=circle_ink)
+    draw.ellipse((x+7, head_y-1, x+12, head_y+4), fill=circle_ink)
+    draw.line((x, head_y+29, x, hip_y), fill=color, width=18)
+    arm_a = math.sin(second*3.4 + phase) * 0.8 - 1.0
+    arm_b = math.sin(second*3.4 + phase + 1.7) * 0.8 - 0.4
+    for direction, angle in ((-1, arm_a), (1, arm_b)):
+        elbow = (x + direction*int(48*math.cos(angle)), shoulder_y + int(48*math.sin(angle)))
+        hand = (elbow[0] + direction*int(47*math.cos(angle-0.8)), elbow[1] + int(47*math.sin(angle-0.8)))
+        draw.line((x, shoulder_y, *elbow, *hand), fill=color, width=13, joint="curve")
+        draw.ellipse((hand[0]-7, hand[1]-7, hand[0]+7, hand[1]+7), fill=accent)
+    skirt = ((x-24, hip_y), (x+24, hip_y), (x+43, ground-18+bob), (x-42, ground-18+bob))
+    draw.polygon(skirt, fill=accent)
+    stride = int(math.sin(second*4 + phase + math.pi/2)*23)
+    draw.line((x-13, ground-20+bob, x-22+stride, ground+29+bob), fill=color, width=13)
+    draw.line((x+13, ground-20+bob, x+22-stride, ground+29+bob), fill=color, width=13)
+
+
+def _draw_characters_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    """Draw two dancing characters whose poses move with the rhythm."""
+    title, subtitle = story[scene_index]
+    draw.ellipse((48, 184, 492, 630), fill=c["background_glow"])
+    for index in range(9):
+        x = 72 + index*52
+        height = 8 + int((12 + beat*35)*abs(math.sin(second*4 + index*.8)))
+        draw.rounded_rectangle((x, 804-height, x+7, 804+height), radius=3,
+                               fill=c["accent_light"] if index % 2 else c["pink"])
+    _draw_dancing_figure(draw, 177, 736, second, 0.0, c["accent"], c["pink"])
+    _draw_dancing_figure(draw, 362, 736, second, 2.0, c["ink"], c["accent_light"])
+    _text(draw, (270, 94), f"{scene_index+1:02d}   /   MOVE WITH THE MUSIC", c["muted"], 12, True, "ma")
+    _text(draw, (270, 864), title, c["ink"], 25, True, "ma")
+    _text(draw, (270, 900), subtitle, c["accent"], 15, True, "ma")
+
+
 def _apply_camera_motion(
     frame: Image.Image,
     second: float,
@@ -693,6 +783,16 @@ def _draw_lyric_artwork(
         _text(draw, (270, 720+wobble), text.upper(), c["pink"], int(24*scale), True, "ma")
     elif style.layout == "dreamscape":
         _text(draw, (270, 690+wobble), text, c["white"], int(29*scale), True, "ma")
+    elif style.layout == "chat":
+        y = 704 + wobble
+        width = min(WIDTH - 76, max(240, len(text) * 17 + 52))
+        x0 = 38 if int(phrase_start*2) % 2 == 0 else WIDTH - width - 38
+        _rounded(draw, (x0, int(y-37), x0+width, int(y+43)), c["white"], 23, c["outline"], 2)
+        tail_x = x0+28 if x0 < WIDTH//2 else x0+width-28
+        draw.polygon(((tail_x-11, int(y+31)), (tail_x+11, int(y+31)), (tail_x, int(y+54))), fill=c["white"])
+        _text(draw, (x0+22, y-15), text, c["ink"], int(24*scale), True)
+    elif style.layout == "characters":
+        _text(draw, (270, 660+wobble), text, c["white"], int(27*scale), True, "ma")
     else:
         y = 680 + wobble
         # A compact highlight follows the lyric phrase like an editorial cut.
@@ -753,6 +853,8 @@ def render_frame(
             "collage": _draw_collage_direction,
             "pixel": _draw_pixel_direction,
             "kinetic": _draw_kinetic_direction,
+            "chat": _draw_chat_direction,
+            "characters": _draw_characters_direction,
         }[style.layout]
         renderer(draw, c, second, pulse, scene_index, story)
     else:
