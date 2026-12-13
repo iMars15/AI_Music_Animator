@@ -97,6 +97,7 @@
 }
 .mode-card:nth-child(2)::before { border-radius: 0; transform: rotate(38deg); background: repeating-linear-gradient(90deg, transparent 0 7px, #e8a183 8px 13px); }
 .mode-card small { font-size: 11px; }
+.mode-card .coming-soon { color: #aa99ad; font-size: .72em; font-weight: 500; opacity: .58; }
 .preview-heading { font-size: 10px; }
 .phone-frame {
   margin: auto; width: min(100%, 208px); max-height: none; aspect-ratio: 9/16;

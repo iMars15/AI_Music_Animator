@@ -251,11 +251,11 @@ onBeforeUnmount(() => {
         <section class="panel style-panel">
           <div class="section-heading"><span class="section-number" aria-hidden="true">✦</span><div><h2>{{ t.story }}</h2><p>{{ t.directions }}</p></div></div>
           <div class="mode-cards">
-            <button class="mode-card" :class="{ selected: mode === 'variants' }" @click="mode = 'variants'"><span class="mode-icon mode-rings">◉</span><strong>{{ t.surprise }}</strong><small>{{ t.three }}</small><span class="check">✓</span></button>
-            <button class="mode-card" :class="{ selected: mode === 'prompt' }" @click="mode = 'prompt'"><span class="mode-icon mode-spark">✳</span><strong>{{ t.myPrompt }}</strong><small>{{ t.describe }}</small><span class="check">✓</span></button>
+            <button class="mode-card" :class="{ selected: mode === 'variants' }" @click="mode = 'variants'"><span class="mode-icon mode-rings">◉</span><strong>{{ t.surprise }}</strong><small>{{ t.six }}</small><span class="check">✓</span></button>
+            <button class="mode-card" :class="{ selected: mode === 'prompt' }" @click="mode = 'prompt'"><span class="mode-icon mode-spark">✳</span><strong>{{ t.myPrompt }} <span class="coming-soon">{{ t.soon }}</span></strong><small>{{ t.describe }}</small><span class="check">✓</span></button>
           </div>
           <label v-if="mode === 'prompt'" class="prompt-field"><span>{{ t.idea }}</span><textarea v-model="prompt" maxlength="500" :placeholder="t.example"></textarea><small>{{ t.promptHint }}</small></label>
-          <button v-if="analysis" class="button primary generate-button" :disabled="!canGenerate" @click="createVideo">{{ loading ? t.creating : mode === 'prompt' ? t.generateMine : t.generateThree }}<span>↗</span></button>
+          <button v-if="analysis" class="button primary generate-button" :disabled="!canGenerate" @click="createVideo">{{ loading ? t.creating : mode === 'prompt' ? t.generateMine : t.generateSix }}<span>↗</span></button>
           <div v-if="analysis && loading" class="progress-wrap"><div class="progress-caption"><span>{{ statusText }}</span><strong>{{ progress }}%</strong></div><div class="progress-track"><i :style="{ width: `${progress}%` }"></i></div></div>
         </section>
 
@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </div>
-          <div v-if="job?.videos?.length" class="result-list"><button v-for="(video, index) in job.videos" :key="video.url" :aria-pressed="selectedVideo === index" :class="{ active: selectedVideo === index }" @click="selectedVideo = index"><span><strong>{{ t.option }} {{ index + 1 }}</strong><small>{{ formatTime(video.duration_seconds) }} · {{ t.vertical }}</small></span><span class="result-arrow">↗</span></button><a class="download-button" :href="job.videos[selectedVideo].url" :download="`ai-music-animator-${selectedVideo + 1}.mp4`">↓ &nbsp; {{ t.download }}</a></div>
+          <div v-if="job?.videos?.length" class="result-list"><button v-for="(video, index) in job.videos" :key="video.url" :aria-pressed="selectedVideo === index" :class="{ active: selectedVideo === index }" @click="selectedVideo = index"><span><strong>{{ video.name || `${t.option} ${index + 1}` }}</strong><small>{{ formatTime(video.duration_seconds) }} · {{ t.vertical }}</small></span><span class="result-arrow">↗</span></button><a class="download-button" :href="job.videos[selectedVideo].url" :download="`ai-music-animator-${selectedVideo + 1}.mp4`">↓ &nbsp; {{ t.download }}</a></div>
           <p v-else class="preview-footnote">{{ t.footnote }}</p>
           <div class="privacy-note"><span>✳</span> {{ t.privacy }}</div>
         </div>
