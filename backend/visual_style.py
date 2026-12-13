@@ -20,16 +20,17 @@ class VisualStyle:
     seed: int = 0
 
 
-SOFT = VisualStyle("Мягкое свечение", -0.17, "orb", 0.55, 0.75, 0.74)
-PAPER = VisualStyle("Бумажный коллаж", -0.04, "spark", 0.72, 0.82, 0.76, "collage")
-DREAM = VisualStyle("Сон на рассвете", 0.08, "orb", 0.66, 0.7, 0.82, "dreamscape")
-MELODIC = VisualStyle("Лиловые искры", 0.0, "spark", 1.0, 1.0, 0.68)
-CINEMATIC = VisualStyle("Кинематографичный постер", 0.12, "streak", 1.1, 1.08, 0.55, "poster")
+SOFT = VisualStyle("Мягкое свечение", -0.17, "orb", 0.75, 0.75, 0.74, "dreamscape")
+PAPER = VisualStyle("Бумажный коллаж", -0.04, "spark", 1.0, 0.82, 0.76, "collage")
+DREAM = VisualStyle("Сон на рассвете", 0.08, "orb", 0.88, 0.7, 0.82, "dreamscape")
+MELODIC = VisualStyle("Кинетическая типографика", 0.0, "spark", 1.25, 1.0, 0.68, "kinetic")
+CINEMATIC = VisualStyle("Кинематографичный постер", 0.12, "streak", 1.35, 1.08, 0.55, "poster")
 RETRO = VisualStyle("Ретро-аркада", -0.31, "pixel", 1.35, 1.25, 0.42, "pixel")
-ENERGETIC = VisualStyle("Неоновый пульс", 0.21, "streak", 2.2, 1.5, 0.38)
+ENERGETIC = VisualStyle("Неоновый пульс", 0.21, "streak", 2.2, 1.5, 0.38, "kinetic")
 CYBER = VisualStyle("Киберпанк", 0.43, "streak", 1.9, 1.4, 0.3, "poster")
 GLASS = VisualStyle("Стеклянная романтика", -0.1, "orb", 0.92, 0.9, 0.66, "dreamscape")
 ALL_STYLES = (SOFT, PAPER, DREAM, MELODIC, CINEMATIC, RETRO, ENERGETIC, CYBER, GLASS)
+EDIT_STYLES = tuple(style for style in ALL_STYLES if style.layout != "mobile")
 
 
 def select_visual_style(
@@ -42,11 +43,11 @@ def select_visual_style(
     density = beats / duration
 
     if attacks / duration >= 2.35 or density >= 2.1 or (density >= 1.5 and (analysis.tempo_bpm or 0) >= 135):
-        candidates = (ENERGETIC, CYBER, RETRO)
+        candidates = (ENERGETIC, CYBER, RETRO, CINEMATIC)
     elif density < 0.9:
-        candidates = (SOFT, PAPER, DREAM)
+        candidates = (SOFT, PAPER, DREAM, GLASS)
     else:
-        candidates = (MELODIC, CINEMATIC, GLASS)
+        candidates = (MELODIC, CINEMATIC, GLASS, PAPER)
 
     signature = np.clip(samples * 32767, -32768, 32767).astype("<i2")
     seed_bytes = signature.tobytes() + variation.encode("utf-8")
@@ -72,34 +73,34 @@ def select_visual_variants(
     attacks = sum(fragment.start_seconds <= onset < fragment.end_seconds for onset in analysis.onset_times)
     density = beats / duration
     if attacks / duration >= 2.35 or density >= 2.1 or (density >= 1.5 and (analysis.tempo_bpm or 0) >= 135):
-        candidates = (ENERGETIC, CYBER, RETRO)
+        candidates = (ENERGETIC, CYBER, RETRO, CINEMATIC)
     elif density < 0.9:
-        candidates = (SOFT, PAPER, DREAM)
+        candidates = (SOFT, PAPER, DREAM, GLASS)
     else:
-        candidates = (MELODIC, CINEMATIC, GLASS)
+        candidates = (MELODIC, CINEMATIC, GLASS, PAPER)
     # Keep the music-matched family at the front, then allow other visual
     # languages so repeat renders do not keep returning the same trio.
     preferred = list(candidates)
-    remainder = [style for style in ALL_STYLES if style not in candidates]
+    remainder = [style for style in EDIT_STYLES if style not in candidates]
     chooser = Random(base.seed)
     chooser.shuffle(preferred)
     chooser.shuffle(remainder)
     pool = preferred + remainder
     result: list[VisualStyle] = []
+    used_layouts: set[str] = set()
     for index in range(count):
-        template = pool[index % len(pool)]
-        cycle = index // len(pool)
+        available = [style for style in pool if style.layout not in used_layouts]
+        if not available:
+            available = pool
+            used_layouts.clear()
+        template = available[0]
+        used_layouts.add(template.layout)
+        cycle = index // max(1, len(EDIT_STYLES))
         seed = (base.seed + index + 1) & ((1 << 64) - 1)
         hue_variation = ((seed >> 9) % 121 - 60) / 1000 + cycle * 0.037
         result.append(
             replace(
                 template,
-                # Keep the story-card/phone composition from the reference
-                # across generated choices; vary its particles, palette,
-                # pacing, and story seed instead of switching to unrelated
-                # full-frame poster or pixel-art compositions.
-                name=f"{template.name} · история",
-                layout="mobile",
                 hue_shift=(template.hue_shift + hue_variation) % 1.0,
                 motion_speed=template.motion_speed * (1 + cycle * 0.08),
                 seed=seed,
@@ -128,6 +129,8 @@ def style_for_prompt(
         style = replace(DREAM, hue_shift=style.hue_shift, seed=style.seed, name="Промт · сновидческая анимация")
     elif any(word in text for word in ("постер", "кино", "cinema", "киберпанк", "cyberpunk", "неон")):
         style = replace(CINEMATIC, hue_shift=style.hue_shift, seed=style.seed, name="Промт · кинематографичный постер")
+    elif any(word in text for word in ("типограф", "текст", "слова", "кинет", "type", "lyrics")):
+        style = replace(MELODIC, hue_shift=style.hue_shift, seed=style.seed, name="Промт · кинетическая типографика")
 
     color_cues = (
         (("син", "голуб", "blue", "cyan", "бирюз"), 0.56),
