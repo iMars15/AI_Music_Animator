@@ -94,6 +94,12 @@ def select_visual_variants(
         result.append(
             replace(
                 template,
+                # Keep the story-card/phone composition from the reference
+                # across generated choices; vary its particles, palette,
+                # pacing, and story seed instead of switching to unrelated
+                # full-frame poster or pixel-art compositions.
+                name=f"{template.name} · история",
+                layout="mobile",
                 hue_shift=(template.hue_shift + hue_variation) % 1.0,
                 motion_speed=template.motion_speed * (1 + cycle * 0.08),
                 seed=seed,

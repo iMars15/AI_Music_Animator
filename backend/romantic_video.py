@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .audio_analysis import AudioAnalysis
 from .fragment_selection import AudioFragment, select_fragment
+from .lyrics import LyricWord
 from .visual_style import MELODIC, VisualStyle, select_visual_style, style_for_prompt
 
 
@@ -538,6 +539,95 @@ def _draw_pixel_direction(
     _text(draw, (WIDTH//2, 884), "PRESS  ♥  TO FEEL", c["muted"], 13, True, "ma")
 
 
+def _apply_camera_motion(
+    frame: Image.Image,
+    second: float,
+    level: float,
+    style: VisualStyle,
+    progress: float,
+) -> Image.Image:
+    """Add a gentle animated camera push with a stronger beat response."""
+    section_seconds = VIDEO_SECONDS / len(SCENES)
+    story_second = progress * VIDEO_SECONDS
+    section_phase = (story_second % section_seconds) / section_seconds
+    entry_push = max(0.0, 1.0 - section_phase / 0.32)
+    phase = second * (1.7 + style.motion_speed * 0.48) + (style.seed % 997) / 997
+    zoom = 1.0 + 0.018 * (0.5 + 0.5 * math.sin(phase)) + 0.045 * level + 0.028 * entry_push
+    zoom = min(1.11, zoom)
+    pan_x = math.sin(phase * 0.61) * (3 + 5 * level)
+    pan_y = math.cos(phase * 0.43) * (4 + 7 * entry_push)
+    x_offset = (WIDTH - WIDTH / zoom) / 2 + pan_x
+    y_offset = (HEIGHT - HEIGHT / zoom) / 2 + pan_y
+    return frame.transform(
+        (WIDTH, HEIGHT),
+        Image.Transform.AFFINE,
+        (1 / zoom, 0, x_offset, 0, 1 / zoom, y_offset),
+        resample=Image.Resampling.BICUBIC,
+    )
+
+
+def _draw_lyrics_overlay(
+    frame: Image.Image,
+    words: tuple[LyricWord, ...],
+    second: float,
+    c: dict[str, tuple[int, int, int]],
+    dark: bool,
+) -> None:
+    if not words:
+        return
+    active_index = next(
+        (
+            index
+            for index, word in enumerate(words)
+            if word.start_seconds - 0.04 <= second <= word.end_seconds + 0.06
+        ),
+        None,
+    )
+    if active_index is None:
+        next_index = next(
+            (index for index, word in enumerate(words) if word.start_seconds > second),
+            None,
+        )
+        if next_index is None or words[next_index].start_seconds - second > 0.22:
+            return
+        active_index = next_index
+
+    visible = list(range(max(0, active_index - 1), min(len(words), active_index + 2)))
+    display_words = [words[index].text for index in visible]
+    font = BOLD_FONT
+    if isinstance(font, ImageFont.FreeTypeFont):
+        font = RESIZED_FONTS.setdefault((True, 20), ImageFont.truetype(font.path, 20))
+    draw = ImageDraw.Draw(frame)
+    widths = [draw.textlength(text, font=font) for text in display_words]
+    gap = 9
+    total_width = sum(widths) + gap * max(0, len(widths) - 1)
+    x = (WIDTH - total_width) / 2
+    y = 755
+    panel_color = c["white"] if not dark else c["notification"]
+    _rounded(
+        draw,
+        (int(x - 17), y - 18, int(x + total_width + 17), y + 23),
+        panel_color,
+        19,
+        c["outline"],
+    )
+    for index, (text, width) in enumerate(zip(display_words, widths)):
+        word_index = visible[index]
+        center = x + width / 2
+        if word_index == active_index:
+            _rounded(
+                draw,
+                (int(x - 5), y - 13, int(x + width + 5), y + 14),
+                c["pink"],
+                10,
+            )
+            fill = (255, 255, 255)
+        else:
+            fill = c["muted"] if word_index < active_index else c["ink"]
+        draw.text((center, y), text, fill=fill, font=font, anchor="mm")
+        x += width + gap
+
+
 def render_frame(
     second: float,
     level: float,
@@ -547,6 +637,7 @@ def render_frame(
     *,
     style: VisualStyle = MELODIC,
     duration: float = VIDEO_SECONDS,
+    lyrics: tuple[LyricWord, ...] = (),
 ) -> Image.Image:
     progress = second / duration
     story_second = progress * VIDEO_SECONDS
@@ -564,34 +655,36 @@ def render_frame(
             "pixel": _draw_pixel_direction,
         }[style.layout]
         renderer(draw, c, second, pulse, scene_index, story)
-        return frame
-    scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
-    motion = second * style.motion_speed
-    generator = random.Random(style.seed)
-    for index in range(18):
-        x = (generator.randrange(WIDTH) + int(motion * (7 + index % 4))) % WIDTH
-        y = 128 + (generator.randrange(720) + int(motion * 13)) % 720
-        radius = 3 + round(pulse * 5)
-        if style.pattern == "orb":
-            draw.ellipse((x - radius, y - radius, x + radius, y + radius), outline=c["outline"], width=2)
-        elif style.pattern == "streak":
-            draw.line((x - radius * 2, y + radius, x + radius * 2, y - radius), fill=c["accent_light"], width=2)
-        else:
-            draw.polygon(((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)), fill=c["accent_light"])
-    _draw_status_bar(draw, c, story_second)
-    _draw_header(draw, c, scene_index, pulse, story)
-    if scene_index == 0:
-        _draw_lock_scene(draw, c, scene_time, pulse)
-    elif scene_index == 1:
-        _draw_heart_scene(draw, c, pulse, story_second, story)
-    elif scene_index == 2:
-        _draw_message_scene(draw, c, scene_time, pulse, story)
-    elif scene_index == 3:
-        _draw_code_scene(draw, c, story_second, pulse, code, f"{code.capitalize()} — то, что нужно")
     else:
-        _draw_dream_scene(draw, c, story_second, pulse, story)
-    _draw_notification(draw, c, scene_index, story_second)
-    _draw_player(draw, c, story_second, pulse, bpm, dark)
+        scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
+        motion = second * style.motion_speed
+        generator = random.Random(style.seed)
+        for index in range(18):
+            x = (generator.randrange(WIDTH) + int(motion * (7 + index % 4))) % WIDTH
+            y = 128 + (generator.randrange(720) + int(motion * 13)) % 720
+            radius = 3 + round(pulse * 5)
+            if style.pattern == "orb":
+                draw.ellipse((x - radius, y - radius, x + radius, y + radius), outline=c["outline"], width=2)
+            elif style.pattern == "streak":
+                draw.line((x - radius * 2, y + radius, x + radius * 2, y - radius), fill=c["accent_light"], width=2)
+            else:
+                draw.polygon(((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)), fill=c["accent_light"])
+        _draw_status_bar(draw, c, story_second)
+        _draw_header(draw, c, scene_index, pulse, story)
+        if scene_index == 0:
+            _draw_lock_scene(draw, c, scene_time, pulse)
+        elif scene_index == 1:
+            _draw_heart_scene(draw, c, pulse, story_second, story)
+        elif scene_index == 2:
+            _draw_message_scene(draw, c, scene_time, pulse, story)
+        elif scene_index == 3:
+            _draw_code_scene(draw, c, story_second, pulse, code, f"{code.capitalize()} — то, что нужно")
+        else:
+            _draw_dream_scene(draw, c, story_second, pulse, story)
+        _draw_notification(draw, c, scene_index, story_second)
+        _draw_player(draw, c, story_second, pulse, bpm, dark)
+    frame = _apply_camera_motion(frame, second, pulse, style, progress)
+    _draw_lyrics_overlay(frame, lyrics, second, c, dark)
     return frame
 
 
@@ -625,6 +718,7 @@ def create_video(
     fragment: AudioFragment | None = None,
     visual_style: VisualStyle | None = None,
     prompt: str = "",
+    lyrics: tuple[LyricWord, ...] = (),
     on_progress: Callable[[int], None] | None = None,
 ) -> VideoResult:
     try:
@@ -637,7 +731,7 @@ def create_video(
     excerpt_seconds = end - start
     excerpt = fragment.samples_from(analysis)
     if prompt.strip():
-        style = style_for_prompt(analysis, fragment, prompt)
+        style = style_for_prompt(analysis, fragment, prompt, variation=uuid4().hex)
     else:
         style = visual_style or select_visual_style(analysis, fragment, variation=uuid4().hex)
     story_id = style.seed % len(STORY_ARCS)
@@ -711,7 +805,13 @@ def create_video(
                     if beat_index >= 0:
                         strength = max(strength, math.exp(-(source_position - beats[beat_index]) * 12))
                     frame = render_frame(
-                        position, strength, analysis.tempo_bpm, story, style=style, duration=video_duration
+                        position,
+                        strength,
+                        analysis.tempo_bpm,
+                        story,
+                        style=style,
+                        duration=video_duration,
+                        lyrics=lyrics,
                     )
                     try:
                         process.stdin.write(frame.tobytes())
