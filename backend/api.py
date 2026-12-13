@@ -103,7 +103,7 @@ def _render_job(job_id: str, analysis_id: str, fragment: AudioFragment, prompt: 
     styles = (
         (style_for_prompt(analysis, fragment, prompt, variation=variation),)
         if prompt.strip()
-        else select_visual_variants(analysis, fragment, count=3, variation=variation)
+        else select_visual_variants(analysis, fragment, count=6, variation=variation)
     )
     _jobs[job_id].update(status="transcribing", progress=2, current_variant=0)
     lyrics: tuple[LyricWord, ...] = ()

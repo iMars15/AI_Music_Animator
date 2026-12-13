@@ -29,7 +29,9 @@ RETRO = VisualStyle("Ретро-аркада", -0.31, "pixel", 1.35, 1.25, 0.42,
 ENERGETIC = VisualStyle("Неоновый пульс", 0.21, "streak", 2.2, 1.5, 0.38, "kinetic")
 CYBER = VisualStyle("Киберпанк", 0.43, "streak", 1.9, 1.4, 0.3, "poster")
 GLASS = VisualStyle("Стеклянная романтика", -0.1, "orb", 0.92, 0.9, 0.66, "dreamscape")
-ALL_STYLES = (SOFT, PAPER, DREAM, MELODIC, CINEMATIC, RETRO, ENERGETIC, CYBER, GLASS)
+CHAT = VisualStyle("Лирическая переписка", 0.93, "spark", 1.05, 0.92, 0.62, "chat")
+CHARACTERS = VisualStyle("Рисованные персонажи", 0.32, "orb", 1.3, 1.15, 0.5, "characters")
+ALL_STYLES = (SOFT, PAPER, DREAM, MELODIC, CINEMATIC, RETRO, ENERGETIC, CYBER, GLASS, CHAT, CHARACTERS)
 EDIT_STYLES = tuple(style for style in ALL_STYLES if style.layout != "mobile")
 
 
@@ -78,23 +80,27 @@ def select_visual_variants(
         candidates = (SOFT, PAPER, DREAM, GLASS)
     else:
         candidates = (MELODIC, CINEMATIC, GLASS, PAPER)
-    # Keep the music-matched family at the front, then allow other visual
-    # languages so repeat renders do not keep returning the same trio.
+    # Always include the two requested narrative forms, then fill the set
+    # with four music-matched styles using different visual languages.
     preferred = list(candidates)
     remainder = [style for style in EDIT_STYLES if style not in candidates]
     chooser = Random(base.seed)
     chooser.shuffle(preferred)
     chooser.shuffle(remainder)
-    pool = preferred + remainder
+    if count >= 3:
+        mandatory = [CHAT, CHARACTERS, PAPER]
+    elif count == 2:
+        mandatory = [CHAT, CHARACTERS]
+    else:
+        mandatory = [chooser.choice((CHAT, CHARACTERS))]
+    pool = mandatory + preferred + remainder
     result: list[VisualStyle] = []
     used_layouts: set[str] = set()
-    for index in range(count):
-        available = [style for style in pool if style.layout not in used_layouts]
-        if not available:
-            available = pool
-            used_layouts.clear()
-        template = available[0]
+    for template in pool:
+        if template.layout in used_layouts:
+            continue
         used_layouts.add(template.layout)
+        index = len(result)
         cycle = index // max(1, len(EDIT_STYLES))
         seed = (base.seed + index + 1) & ((1 << 64) - 1)
         hue_variation = ((seed >> 9) % 121 - 60) / 1000 + cycle * 0.037
@@ -106,6 +112,9 @@ def select_visual_variants(
                 seed=seed,
             )
         )
+        if len(result) >= count:
+            break
+    chooser.shuffle(result)
     return tuple(result)
 
 
@@ -129,6 +138,10 @@ def style_for_prompt(
         style = replace(DREAM, hue_shift=style.hue_shift, seed=style.seed, name="Промт · сновидческая анимация")
     elif any(word in text for word in ("постер", "кино", "cinema", "киберпанк", "cyberpunk", "неон")):
         style = replace(CINEMATIC, hue_shift=style.hue_shift, seed=style.seed, name="Промт · кинематографичный постер")
+    elif any(word in text for word in ("переписк", "сообщен", "чат", "chat", "message")):
+        style = replace(CHAT, hue_shift=style.hue_shift, seed=style.seed, name="Промт · лирическая переписка")
+    elif any(word in text for word in ("человеч", "люд", "персонаж", "танцор", "people", "character")):
+        style = replace(CHARACTERS, hue_shift=style.hue_shift, seed=style.seed, name="Промт · рисованные персонажи")
     elif any(word in text for word in ("типограф", "текст", "слова", "кинет", "type", "lyrics")):
         style = replace(MELODIC, hue_shift=style.hue_shift, seed=style.seed, name="Промт · кинетическая типографика")
 
