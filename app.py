@@ -6,16 +6,17 @@ import streamlit as st
 from audio_analysis import AudioReadError, analyze_audio
 from fragment_selection import make_fragment_preview, select_fragment
 from romantic_video import VIDEO_SECONDS, create_video
+from visual_style import select_visual_variants
 
 
 def clear_analysis() -> None:
     st.session_state.pop("audio_analysis", None)
     st.session_state.pop("audio_fragment", None)
-    st.session_state.pop("video_result", None)
+    st.session_state.pop("video_variants", None)
 
 
 def clear_video() -> None:
-    st.session_state.pop("video_result", None)
+    st.session_state.pop("video_variants", None)
 
 
 st.set_page_config(page_title="AI Music Animator", layout="centered")
@@ -62,7 +63,7 @@ st.html(
     </style>
     <section class="hero">
         <h1>AI Music Animator</h1>
-        <p>Превратите песню в короткий вертикальный фильм. Сюжет и визуальная подача меняются от ролика к ролику.</p>
+        <p>Создайте несколько вариантов по своей песне, выберите понравившийся или опишите идею промтом.</p>
     </section>
     """
 )
@@ -82,11 +83,33 @@ if track is not None:
     else:
         st.error("Файл пустой. Загрузите другой трек.")
 
-st.html('<p class="step-label">02 &nbsp; Автоматическая история</p>')
-if st.button("✦  СОЗДАТЬ МОЙ РОЛИК", type="primary", width="stretch", disabled=not track_data):
+st.html('<p class="step-label">02 &nbsp; Как придумать анимацию</p>')
+generation_mode = st.radio(
+    "Способ генерации",
+    ("Несколько вариантов", "Мой промт"),
+    horizontal=True,
+    label_visibility="collapsed",
+    key="generation_mode",
+)
+visual_prompt = ""
+if generation_mode == "Мой промт":
+    visual_prompt = st.text_area(
+        "Опиши, как должен выглядеть ролик",
+        placeholder="Например: ночной город под дождём, холодные синие огни, медленное кинематографичное движение",
+        max_chars=500,
+        key="visual_prompt",
+    )
+    st.caption(
+        "Промт влияет на палитру и художественную подачу. Сейчас подсказки обрабатываются локально; "
+        "генеративный AI-сервис для создания сцен ещё не подключён."
+    )
+
+button_label = "✦  СОЗДАТЬ РОЛИК ПО ПРОМТУ" if generation_mode == "Мой промт" else "✦  СОЗДАТЬ 3 ВАРИАНТА"
+button_disabled = not track_data or (generation_mode == "Мой промт" and not visual_prompt.strip())
+if st.button(button_label, type="primary", width="stretch", disabled=button_disabled):
     clear_analysis()
     clear_video()
-    with st.spinner("Слушаю музыку, ищу выразительный момент и признаки вокала…"):
+    with st.spinner("Слушаю музыку и выбираю выразительный фрагмент…"):
         try:
             analysis = analyze_audio(track_data)
             fragment = select_fragment(analysis, VIDEO_SECONDS)
@@ -97,19 +120,30 @@ if st.button("✦  СОЗДАТЬ МОЙ РОЛИК", type="primary", width="str
             st.error(str(error))
     analysis = st.session_state.get("audio_analysis")
     if analysis is not None:
-        generation_progress = st.progress(0, text="Пишу сцены для твоей песни…")
-        with st.spinner("Собираю сцены и синхронизирую их с музыкой…"):
+        visual_variants = (
+            select_visual_variants(analysis, fragment)
+            if generation_mode == "Несколько вариантов"
+            else (None,)
+        )
+        generation_progress = st.progress(0, text="Подготавливаю анимацию…")
+        completed = []
+        with st.spinner("Создаю анимации и синхронизирую их с музыкой…"):
             try:
-                result = create_video(
-                    analysis,
-                    Path(__file__).parent / "output" / f"love-story-{uuid4().hex}.mp4",
-                    fragment=fragment,
-                    on_progress=lambda percent: generation_progress.progress(
-                        percent, text="Рисую анимированные сцены…"
-                    ),
-                )
+                for index, style in enumerate(visual_variants):
+                    result = create_video(
+                        analysis,
+                        Path(__file__).parent / "output" / f"music-animation-{uuid4().hex}.mp4",
+                        fragment=fragment,
+                        visual_style=style,
+                        prompt=visual_prompt if generation_mode == "Мой промт" else "",
+                        on_progress=lambda percent, index=index: generation_progress.progress(
+                            min(99, round((index + percent / 100) / len(visual_variants) * 100)),
+                            text=f"Рендерю вариант {index + 1} из {len(visual_variants)}…",
+                        ),
+                    )
+                    completed.append(result)
                 generation_progress.progress(100, text="Ролик готов!")
-                st.session_state["video_result"] = result
+                st.session_state["video_variants"] = completed
             except RuntimeError as error:
                 generation_progress.empty()
                 st.error(str(error))
@@ -128,19 +162,34 @@ if fragment_result is not None:
         "оценка по звучанию, а не распознавание текста: солирующий инструмент может быть принят за голос."
     )
 
-video_result = st.session_state.get("video_result")
-if video_result is not None:
-    st.success("Твоя история готова к просмотру и публикации.")
-    st.caption(f"Стиль · {video_result.style_name}")
-    st.video(video_result.path.read_bytes())
+video_variants = st.session_state.get("video_variants")
+if video_variants:
+    st.success("Готово! Выбери ролик, который тебе больше нравится.")
+    columns = st.columns(len(video_variants))
+    for index, (column, result) in enumerate(zip(columns, video_variants)):
+        with column:
+            st.caption(f"Сгенерированный вариант {index + 1}")
+            st.video(result.path.read_bytes())
+            st.caption(result.style_name)
+
+    selected_index = 0
+    if len(video_variants) > 1:
+        selected_label = st.radio(
+            "Какой вариант скачать?",
+            [f"Вариант {index + 1}" for index in range(len(video_variants))],
+            horizontal=True,
+            key="selected_generated_video",
+        )
+        selected_index = int(selected_label.split()[-1]) - 1
+    video_result = video_variants[selected_index]
     st.caption(
-        f"Вертикальный MP4 · 9:16 · 1080 × 1920 · {video_result.duration_seconds:.1f} с · "
-        f"момент трека {video_result.start_seconds:.1f}–{video_result.end_seconds:.1f} с"
+        f"Выбранный ролик · MP4 9:16 · 1080 × 1920 · {video_result.duration_seconds:.1f} с · "
+        f"фрагмент {video_result.start_seconds:.1f}–{video_result.end_seconds:.1f} с"
     )
     st.download_button(
-        "⇩  СКАЧАТЬ ВИДЕО MP4",
+        "⇩  СКАЧАТЬ ВЫБРАННЫЙ MP4",
         data=video_result.path.read_bytes(),
-        file_name="ai-music-animator-love-story.mp4",
+        file_name=f"ai-music-animator-variant-{selected_index + 1}.mp4",
         mime="video/mp4",
         type="primary",
         width="stretch",

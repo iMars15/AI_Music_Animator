@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from audio_analysis import AudioAnalysis
 from fragment_selection import AudioFragment, select_fragment
-from visual_style import MELODIC, VisualStyle, select_visual_style
+from visual_style import MELODIC, VisualStyle, select_visual_style, style_for_prompt
 
 
 WIDTH, HEIGHT = 540, 960
@@ -623,6 +623,8 @@ def create_video(
     output_path: Path,
     *,
     fragment: AudioFragment | None = None,
+    visual_style: VisualStyle | None = None,
+    prompt: str = "",
     on_progress: Callable[[int], None] | None = None,
 ) -> VideoResult:
     try:
@@ -634,7 +636,10 @@ def create_video(
     start, end = fragment.start_seconds, fragment.end_seconds
     excerpt_seconds = end - start
     excerpt = fragment.samples_from(analysis)
-    style = select_visual_style(analysis, fragment, variation=uuid4().hex)
+    if prompt.strip():
+        style = style_for_prompt(analysis, fragment, prompt)
+    else:
+        style = visual_style or select_visual_style(analysis, fragment, variation=uuid4().hex)
     story_id = style.seed % len(STORY_ARCS)
     story = STORY_ARCS[story_id]
     audio = np.clip(excerpt * 0.97, -1.0, 1.0)

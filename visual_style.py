@@ -52,3 +52,63 @@ def select_visual_style(
     style = candidates[seed % len(candidates)]
     hue_variation = ((seed % 101) - 50) / 1250
     return replace(style, hue_shift=style.hue_shift + hue_variation, seed=seed)
+
+
+def select_visual_variants(
+    analysis: AudioAnalysis, fragment: AudioFragment, count: int = 3
+) -> tuple[VisualStyle, ...]:
+    """Return distinct, music-matched directions for the same excerpt."""
+    if count < 1:
+        return ()
+    base = select_visual_style(analysis, fragment)
+    duration = max(1.0, fragment.end_seconds - fragment.start_seconds)
+    beats = sum(fragment.start_seconds <= beat < fragment.end_seconds for beat in analysis.beat_times)
+    attacks = sum(fragment.start_seconds <= onset < fragment.end_seconds for onset in analysis.onset_times)
+    density = beats / duration
+    if attacks / duration >= 2.35 or density >= 2.1 or (density >= 1.5 and (analysis.tempo_bpm or 0) >= 135):
+        candidates = (ENERGETIC, CYBER, RETRO)
+    elif density < 0.9:
+        candidates = (SOFT, PAPER, DREAM)
+    else:
+        candidates = (MELODIC, CINEMATIC, GLASS)
+    start = base.seed % len(candidates)
+    return tuple(
+        replace(
+            candidates[(start + index) % len(candidates)],
+            hue_shift=candidates[(start + index) % len(candidates)].hue_shift + ((base.seed >> (index * 7)) % 41 - 20) / 1000,
+            seed=base.seed + index + 1,
+        )
+        for index in range(min(count, len(candidates)))
+    )
+
+
+def style_for_prompt(
+    analysis: AudioAnalysis, fragment: AudioFragment, prompt: str
+) -> VisualStyle:
+    """Apply local visual cues from a free-form prompt to a music-matched style."""
+    style = select_visual_style(analysis, fragment, variation=prompt.casefold())
+    text = prompt.casefold()
+    if any(word in text for word in ("pixel", "8-bit", "8 bit", "пиксел", "аркад")):
+        style = replace(RETRO, hue_shift=style.hue_shift, seed=style.seed, name="Промт · пиксельная графика")
+    elif any(word in text for word in ("коллаж", "collage", "бумаг", "скрапбук")):
+        style = replace(PAPER, hue_shift=style.hue_shift, seed=style.seed, name="Промт · бумажный коллаж")
+    elif any(word in text for word in ("космос", "звезд", "dream", "сон", "акварел", "облака", "мечт")):
+        style = replace(DREAM, hue_shift=style.hue_shift, seed=style.seed, name="Промт · сновидческая анимация")
+    elif any(word in text for word in ("постер", "кино", "cinema", "киберпанк", "cyberpunk", "неон")):
+        style = replace(CINEMATIC, hue_shift=style.hue_shift, seed=style.seed, name="Промт · кинематографичный постер")
+
+    color_cues = (
+        (("син", "голуб", "blue", "cyan", "бирюз"), 0.56),
+        (("зелён", "зелен", "green", "изумруд"), 0.34),
+        (("жёлт", "желт", "gold", "золот", "sunny"), 0.16),
+        (("красн", "алый", "red", "бордов"), 0.98),
+        (("розов", "pink", "пудров"), 0.91),
+        (("фиолет", "лилов", "purple", "violet"), 0.76),
+    )
+    for words, hue in color_cues:
+        if any(word in text for word in words):
+            style = replace(style, hue_shift=hue)
+            break
+    if any(word in text for word in ("тёмн", "темн", "dark", "ноч", "midnight")):
+        style = replace(style, dark_after=0.0)
+    return style
