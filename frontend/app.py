@@ -1,7 +1,13 @@
+import sys
 from pathlib import Path
 from uuid import uuid4
 
 import streamlit as st
+
+# Streamlit starts in frontend/ to load the local theme.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 from backend.audio_analysis import AudioReadError, analyze_audio
 from backend.fragment_selection import make_fragment_preview, select_fragment
@@ -132,7 +138,7 @@ if st.button(button_label, type="primary", width="stretch", disabled=button_disa
                 for index, style in enumerate(visual_variants):
                     result = create_video(
                         analysis,
-                        Path(__file__).parent / "output" / f"music-animation-{uuid4().hex}.mp4",
+                        PROJECT_ROOT / "output" / f"music-animation-{uuid4().hex}.mp4",
                         fragment=fragment,
                         visual_style=style,
                         prompt=visual_prompt if generation_mode == "Мой промт" else "",

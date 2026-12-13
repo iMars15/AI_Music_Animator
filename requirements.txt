@@ -1,4 +1,4 @@
-streamlit==1.68.0
+-r frontend/requirements.txt
 librosa==1.0.1
 soundfile==0.14.0
 fastapi>=0.115,<1.0

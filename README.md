@@ -28,6 +28,17 @@ npm run dev
 
 Открой адрес Vite, который появится в терминале (обычно `http://127.0.0.1:5173`).
 
+### Альтернативный интерфейс Streamlit
+
+После установки зависимостей из корневого `requirements.txt` выполни в корне проекта:
+
+```powershell
+cd frontend
+..\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+Streamlit читает тему из `frontend/.streamlit/config.toml`, вызывает модули Python напрямую и сохраняет ролики в общей папке `output` в корне проекта.
+
 ## Сейчас работает
 
 - загрузка MP3/WAV и локальный анализ ритма;
