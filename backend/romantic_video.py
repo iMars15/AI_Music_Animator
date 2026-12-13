@@ -946,10 +946,13 @@ def create_video(
                         process.stdin.write(frame.tobytes())
                     except (BrokenPipeError, OSError) as error:
                         stderr = process.stderr.read()
-                        process.wait()
+                        return_code = process.wait()
+                        details = stderr.decode("utf-8", errors="replace").strip()
+                        if not details:
+                            details = f"процесс завершился с кодом {return_code}; {error}"
                         raise RuntimeError(
                             f"FFmpeg остановился во время создания видео: "
-                            f"{stderr.decode('utf-8', errors='replace')[-700:]}"
+                            f"{details[-700:]}"
                         ) from error
                     if on_progress and (frame_index % 20 == 19 or frame_index + 1 == frame_count):
                         on_progress(round((frame_index + 1) / frame_count * 95))
