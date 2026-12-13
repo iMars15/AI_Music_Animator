@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="72" y1="24" x2="1115" y2="742" gradientUnits="userSpaceOnUse"><stop stop-color="#17142F"/><stop offset="1" stop-color="#28204C"/></linearGradient>
+    <linearGradient id="pink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FF83B8"/><stop offset="1" stop-color="#F14F91"/></linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#79D8FF"/><stop offset="1" stop-color="#7476FF"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFD875"/><stop offset="1" stop-color="#FF9E62"/></linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#090716" flood-opacity=".35"/></filter>
+  </defs>
+  <rect width="1200" height="760" rx="34" fill="url(#bg)"/>
+  <circle cx="1065" cy="90" r="180" fill="#A677FF" opacity=".1"/><circle cx="100" cy="700" r="220" fill="#FF68AE" opacity=".08"/>
+  <text x="64" y="83" fill="#BDB4D6" font-family="Arial,sans-serif" font-size="16" font-weight="700" letter-spacing="3">AI MUSIC ANIMATOR · VIDEO STYLE EXAMPLES</text>
+  <text x="64" y="137" fill="#FFF9FF" font-family="Arial,sans-serif" font-size="38" font-weight="700">Один трек — разные визуальные истории</text>
+  <text x="64" y="171" fill="#BEB8D0" font-family="Arial,sans-serif" font-size="18">Шесть процедурных направлений для вертикального музыкального эдита</text>
+  <!-- card 1 chat -->
+  <g filter="url(#shadow)"><rect x="64" y="213" width="332" height="226" rx="23" fill="#28213F" stroke="#54476C"/>
+  <rect x="84" y="235" width="292" height="158" rx="17" fill="#F7E9F4"/><circle cx="111" cy="261" r="13" fill="#F474AE"/><text x="106" y="266" fill="white" font-family="Arial" font-size="12" font-weight="bold">♪</text>
+  <rect x="134" y="249" width="171" height="38" rx="14" fill="white"/><text x="151" y="273" fill="#453454" font-family="Arial" font-size="14">Ты слышишь этот бит?</text>
+  <rect x="174" y="300" width="177" height="38" rx="14" fill="url(#pink)"/><text x="194" y="324" fill="white" font-family="Arial" font-size="14">Он прямо в сердце ✦</text>
+  <rect x="98" y="350" width="118" height="24" rx="12" fill="#E9D8F0"/><text x="117" y="367" fill="#785B85" font-family="Arial" font-size="11">♪  ·  ♪  ·  ♪</text>
+  <text x="84" y="421" fill="#FFF7FF" font-family="Arial" font-size="17" font-weight="700">Чат-история</text></g>
+  <!-- card 2 characters -->
+  <g filter="url(#shadow)"><rect x="434" y="213" width="332" height="226" rx="23" fill="#28213F" stroke="#54476C"/><rect x="454" y="235" width="292" height="158" rx="17" fill="#DDF5F2"/>
+  <circle cx="600" cy="310" r="49" fill="#A8E9DB"/><circle cx="574" cy="302" r="22" fill="#FFB18D"/><circle cx="625" cy="299" r="25" fill="#7D80E8"/>
+  <path d="M545 376c5-31 16-46 31-46s27 15 31 46" fill="#FF8FA4"/><path d="M601 376c4-34 14-50 30-50 18 0 28 16 32 50" fill="#736FE1"/>
+  <path d="M571 276c-6-12-19-9-18 2m75-7c5-12 20-10 19 2" stroke="#533A54" stroke-width="3" stroke-linecap="round"/>
+  <path d="M584 294h4m31 1h4" stroke="#49394D" stroke-width="3" stroke-linecap="round"/><path d="M579 315q12 10 23 0m17 0q12 10 23 0" stroke="#B84C72" stroke-width="3" stroke-linecap="round"/>
+  <text x="454" y="421" fill="#FFF7FF" font-family="Arial" font-size="17" font-weight="700">Нарисованные герои</text></g>
+  <!-- card 3 collage -->
+  <g filter="url(#shadow)"><rect x="804" y="213" width="332" height="226" rx="23" fill="#28213F" stroke="#54476C"/><rect x="824" y="235" width="292" height="158" rx="17" fill="#FFE8D6"/>
+  <path d="M844 250h99v57h-99z" fill="#FF9B71"/><path d="M955 250h141v30H955z" fill="#6C6AD9"/><path d="M955 288h141v68H955z" fill="#F8C755"/>
+  <path d="M845 317h99v58h-99z" fill="#76CFC7"/><path d="M955 365h141v10H955z" fill="#FF78AE"/>
+  <circle cx="894" cy="278" r="17" fill="#FFD77D"/><path d="M860 362l24-27 21 24z" fill="#F76F8F"/><text x="968" y="276" fill="white" font-family="Arial" font-size="12" font-weight="700">SOUND / COLOR</text>
+  <text x="844" y="421" fill="#FFF7FF" font-family="Arial" font-size="17" font-weight="700">Цветной коллаж</text></g>
+  <!-- card 4 type -->
+  <g filter="url(#shadow)"><rect x="64" y="471" width="332" height="226" rx="23" fill="#28213F" stroke="#54476C"/><rect x="84" y="493" width="292" height="158" rx="17" fill="#111426"/>
+  <path d="M99 526h44m-35 11h30M324 523h34m-29 12h24" stroke="#4D5C83" stroke-width="3" stroke-linecap="round"/>
+  <text x="105" y="583" fill="#FFFFFF" font-family="Arial" font-size="43" font-weight="900" letter-spacing="-2">FEEL</text><text x="105" y="622" fill="url(#pink)" font-family="Arial" font-size="36" font-weight="900" letter-spacing="-1">THE BEAT</text>
+  <path d="M304 564l9 15 17 2-13 11 4 17-17-9-15 9 3-17-13-11 17-2z" fill="#FFD875"/>
+  <text x="84" y="679" fill="#FFF7FF" font-family="Arial" font-size="17" font-weight="700">Кинетическая типографика</text></g>
+  <!-- card 5 pixel -->
+  <g filter="url(#shadow)"><rect x="434" y="471" width="332" height="226" rx="23" fill="#28213F" stroke="#54476C"/><rect x="454" y="493" width="292" height="158" rx="17" fill="#101C2D"/>
+  <g fill="#65D7CC"><rect x="500" y="526" width="18" height="18"/><rect x="518" y="508" width="18" height="18"/><rect x="536" y="508" width="18" height="18"/><rect x="554" y="526" width="18" height="18"/><rect x="482" y="544" width="18" height="18"/><rect x="572" y="544" width="18" height="18"/><rect x="500" y="562" width="18" height="18"/><rect x="536" y="562" width="18" height="18"/><rect x="572" y="562" width="18" height="18"/><rect x="518" y="580" width="18" height="18"/><rect x="554" y="580" width="18" height="18"/></g>
+  <path d="M620 591V535m18 56v-38m18 38v-65m18 65v-47m18 47v-57" stroke="#FF78AE" stroke-width="7" stroke-linecap="square"/>
+  <path d="M475 623h250" stroke="#405470" stroke-width="2"/><circle cx="626" cy="623" r="6" fill="#FFD875"/>
+  <text x="454" y="679" fill="#FFF7FF" font-family="Arial" font-size="17" font-weight="700">Пиксельный ритм</text></g>
+  <!-- card 6 poster -->
+  <g filter="url(#shadow)"><rect x="804" y="471" width="332" height="226" rx="23" fill="#28213F" stroke="#54476C"/><rect x="824" y="493" width="292" height="158" rx="17" fill="#24172D"/>
+  <circle cx="970" cy="568" r="56" fill="url(#gold)"/><path d="M905 599l48-72 27 47 20-26 48 59H905z" fill="#5441A0"/><path d="M905 612h190" stroke="#FF7DAF" stroke-width="4"/>
+  <text x="844" y="535" fill="#FFF3E8" font-family="Arial" font-size="17" font-weight="900" letter-spacing="2">NIGHT DRIVE</text><text x="844" y="638" fill="#FFF3E8" font-family="Arial" font-size="10" letter-spacing="3">A SOUND IN MOTION</text>
+  <text x="824" y="679" fill="#FFF7FF" font-family="Arial" font-size="17" font-weight="700">Музыкальный постер</text></g>
+</svg>

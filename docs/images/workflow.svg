@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" fill="none">
+  <defs><linearGradient id="b" x1="30" y1="0" x2="1160" y2="300"><stop stop-color="#201936"/><stop offset="1" stop-color="#342653"/></linearGradient><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FF83B8"/><stop offset="1" stop-color="#9E7CFF"/></linearGradient></defs>
+  <rect width="1200" height="300" rx="28" fill="url(#b)"/>
+  <text x="48" y="58" fill="#FFF9FF" font-family="Arial,sans-serif" font-size="25" font-weight="700">От загруженного трека к готовому вертикальному видео</text>
+  <g font-family="Arial,sans-serif" text-anchor="middle">
+    <g><rect x="48" y="100" width="190" height="142" rx="18" fill="#302546" stroke="#65527B"/><circle cx="143" cy="143" r="25" fill="url(#a)"/><path d="M139 130v26l18-13z" fill="white"/><text x="143" y="194" fill="white" font-size="17" font-weight="700">Трек</text><text x="143" y="220" fill="#C3BAD5" font-size="13">MP3 или WAV</text></g>
+    <path d="M251 171h45m-10-10 10 10-10 10" stroke="#E1A6CE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <g><rect x="306" y="100" width="190" height="142" rx="18" fill="#302546" stroke="#65527B"/><circle cx="401" cy="143" r="25" fill="url(#a)"/><path d="M401 128v30m-10-10h20m-16-14-6 10m18-10 6 10" stroke="white" stroke-width="3" stroke-linecap="round"/><text x="401" y="194" fill="white" font-size="17" font-weight="700">Анализ</text><text x="401" y="220" fill="#C3BAD5" font-size="13">ритм и фрагмент</text></g>
+    <path d="M509 171h45m-10-10 10 10-10 10" stroke="#E1A6CE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <g><rect x="564" y="100" width="190" height="142" rx="18" fill="#302546" stroke="#65527B"/><circle cx="659" cy="143" r="25" fill="url(#a)"/><path d="M647 151l8-18 8 18 8-12" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="659" y="194" fill="white" font-size="17" font-weight="700">Сценарий</text><text x="659" y="220" fill="#C3BAD5" font-size="13">один из стилей</text></g>
+    <path d="M767 171h45m-10-10 10 10-10 10" stroke="#E1A6CE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <g><rect x="822" y="100" width="190" height="142" rx="18" fill="#302546" stroke="#65527B"/><circle cx="917" cy="143" r="25" fill="url(#a)"/><path d="M906 148v-12m7 16v-21m7 21v-15m7 15v-25" stroke="white" stroke-width="3" stroke-linecap="round"/><text x="917" y="194" fill="white" font-size="17" font-weight="700">Анимация</text><text x="917" y="220" fill="#C3BAD5" font-size="13">слова и переходы</text></g>
+    <path d="M1025 171h45m-10-10 10 10-10 10" stroke="#E1A6CE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <g><rect x="1080" y="100" width="72" height="142" rx="18" fill="url(#a)"/><rect x="1102" y="119" width="28" height="47" rx="5" fill="#241A35"/><path d="M1110 157v-20m7 20v-30m7 30v-15" stroke="#FFD2E7" stroke-width="3" stroke-linecap="round"/><text x="1116" y="194" fill="white" font-size="17" font-weight="700">MP4</text><text x="1116" y="220" fill="#F8E8F4" font-size="11">9:16</text></g>
+  </g>
+</svg>
