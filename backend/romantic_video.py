@@ -9,6 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from subprocess import CalledProcessError, PIPE, Popen, run
 from tempfile import TemporaryDirectory
+from textwrap import wrap
 from uuid import uuid4
 
 import numpy as np
@@ -247,7 +248,25 @@ def _draw_header(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], 
     _text(draw, (473, 173), f"0{scene_index + 1}", c["accent"], 12, True, "ma")
 
 
-def _draw_notification(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], scene_index: int, second: float) -> None:
+def _draw_notification(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    scene_index: int,
+    second: float,
+    lyric_message: tuple[str, float] | None = None,
+) -> None:
+    if lyric_message is not None:
+        message, message_start = lyric_message
+        elapsed = max(0.0, second - message_start)
+        x1 = -388 + int(424 * min(1.0, elapsed / 0.28))
+        _rounded(draw, (x1, 684, x1 + 414, 749), c["notification"], 19, c["outline"])
+        badge = c["pink"] if scene_index in (1, 3) else c["accent"]
+        draw.ellipse((x1 + 14, 696, x1 + 36, 718), fill=badge)
+        _text(draw, (x1 + 25, 707), "♫", c["white"], 12, True, "mm")
+        _text(draw, (x1 + 45, 691), "НОВОЕ СООБЩЕНИЕ ИЗ ТРЕКА", c["muted"], 9, True)
+        lines = wrap(message, width=43, max_lines=2) or [message]
+        _text(draw, (x1 + 45, 709), "\n".join(lines), c["ink"], 13, True)
+        return
     if second < 2.2 or second > 11.6:
         return
     alpha = min(1.0, (second - 2.2) / 0.3, (11.6 - second) / 0.3)
@@ -304,15 +323,24 @@ def _draw_heart_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, in
     _text(draw, (270, 786), "НАЙДЕНО: ♥   •   НУЖЕН ОТВЕТ", c["muted"], 10, False, "ma")
 
 
-def _draw_message_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, beat: float, story: tuple[tuple[str, str], ...]) -> None:
+def _draw_message_scene(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    story: tuple[tuple[str, str], ...],
+    lyric_message: tuple[str, float] | None = None,
+) -> None:
     _rounded(draw, (75, 299, 465, 837), c["white"], 30, c["outline"])
     draw.ellipse((104, 327, 151, 374), fill=c["accent_light"])
     _draw_heart(draw, (128, 350), 23, c["pink"], beat)
     _text(draw, (165, 328), "Твоё сердце", c["ink"], 14, True)
     _text(draw, (165, 351), "в сети • печатает...", c["muted"], 10)
     _text(draw, (430, 337), "•••", c["muted"], 16, True, "ma")
-    _rounded(draw, (112, 411, 384, 478), c["accent_light"], 20)
-    _text(draw, (135, 434), story[2][0], c["ink"], 16, True)
+    _rounded(draw, (112, 411, 384, 482), c["accent_light"], 20)
+    message = lyric_message[0] if lyric_message else story[2][0]
+    lines = wrap(message, width=25, max_lines=2) or [message]
+    _text(draw, (135, 426 if len(lines) > 1 else 434), "\n".join(lines), c["ink"], 14 if lyric_message else 16, True)
     _text(draw, (116, 491), "05:17", c["muted"], 9)
     if second > 7.1:
         _rounded(draw, (202, 517, 428, 568), c["accent"], 19)
@@ -566,66 +594,39 @@ def _apply_camera_motion(
     )
 
 
-def _draw_lyrics_overlay(
-    frame: Image.Image,
-    words: tuple[LyricWord, ...],
-    second: float,
-    c: dict[str, tuple[int, int, int]],
-    dark: bool,
-) -> None:
+def _lyric_message_at(
+    words: tuple[LyricWord, ...], second: float
+) -> tuple[str, float] | None:
+    """Build the currently typing lyric phrase as a phone message bubble."""
     if not words:
-        return
-    active_index = next(
-        (
-            index
-            for index, word in enumerate(words)
-            if word.start_seconds - 0.04 <= second <= word.end_seconds + 0.06
-        ),
-        None,
-    )
-    if active_index is None:
-        next_index = next(
-            (index for index, word in enumerate(words) if word.start_seconds > second),
-            None,
-        )
-        if next_index is None or words[next_index].start_seconds - second > 0.22:
-            return
-        active_index = next_index
-
-    visible = list(range(max(0, active_index - 1), min(len(words), active_index + 2)))
-    display_words = [words[index].text for index in visible]
-    font = BOLD_FONT
-    if isinstance(font, ImageFont.FreeTypeFont):
-        font = RESIZED_FONTS.setdefault((True, 20), ImageFont.truetype(font.path, 20))
-    draw = ImageDraw.Draw(frame)
-    widths = [draw.textlength(text, font=font) for text in display_words]
-    gap = 9
-    total_width = sum(widths) + gap * max(0, len(widths) - 1)
-    x = (WIDTH - total_width) / 2
-    y = 755
-    panel_color = c["white"] if not dark else c["notification"]
-    _rounded(
-        draw,
-        (int(x - 17), y - 18, int(x + total_width + 17), y + 23),
-        panel_color,
-        19,
-        c["outline"],
-    )
-    for index, (text, width) in enumerate(zip(display_words, widths)):
-        word_index = visible[index]
-        center = x + width / 2
-        if word_index == active_index:
-            _rounded(
-                draw,
-                (int(x - 5), y - 13, int(x + width + 5), y + 14),
-                c["pink"],
-                10,
-            )
-            fill = (255, 255, 255)
+        return None
+    current_index = None
+    for index, word in enumerate(words):
+        if word.start_seconds <= second + 0.035:
+            current_index = index
         else:
-            fill = c["muted"] if word_index < active_index else c["ink"]
-        draw.text((center, y), text, fill=fill, font=font, anchor="mm")
-        x += width + gap
+            break
+    if current_index is None or second - words[current_index].end_seconds > 0.7:
+        return None
+
+    # Group neighboring lyric words into short message lines. Long pauses and
+    # punctuation start a new message, and each notification is limited to 5 words.
+    groups: list[tuple[int, int]] = []
+    group_start = 0
+    for index in range(1, len(words)):
+        previous = words[index - 1]
+        pause = words[index].start_seconds - previous.end_seconds
+        punctuation = previous.text.rstrip().endswith((".", "!", "?", ",", ";", ":"))
+        if index - group_start >= 5 or pause > 0.62 or punctuation:
+            groups.append((group_start, index))
+            group_start = index
+    groups.append((group_start, len(words)))
+
+    for start, end in groups:
+        if start <= current_index < end:
+            visible = [word.text.strip() for word in words[start:end] if word.start_seconds <= second + 0.035]
+            return (" ".join(text for text in visible if text), words[start].start_seconds)
+    return None
 
 
 def render_frame(
@@ -647,6 +648,8 @@ def render_frame(
     draw = ImageDraw.Draw(frame)
     scene_index = min(4, int(progress * 5))
     pulse = min(1.0, max(0.0, (level * style.pulse_gain - 0.28) / 0.72))
+    lyric_message = _lyric_message_at(lyrics, second)
+    lyric_notification = lyric_message if scene_index != 2 else None
     if style.layout != "mobile":
         renderer = {
             "poster": _draw_poster_direction,
@@ -655,6 +658,7 @@ def render_frame(
             "pixel": _draw_pixel_direction,
         }[style.layout]
         renderer(draw, c, second, pulse, scene_index, story)
+        _draw_notification(draw, c, scene_index, story_second, lyric_notification)
     else:
         scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
         motion = second * style.motion_speed
@@ -676,15 +680,14 @@ def render_frame(
         elif scene_index == 1:
             _draw_heart_scene(draw, c, pulse, story_second, story)
         elif scene_index == 2:
-            _draw_message_scene(draw, c, scene_time, pulse, story)
+            _draw_message_scene(draw, c, scene_time, pulse, story, lyric_message)
         elif scene_index == 3:
             _draw_code_scene(draw, c, story_second, pulse, code, f"{code.capitalize()} — то, что нужно")
         else:
             _draw_dream_scene(draw, c, story_second, pulse, story)
-        _draw_notification(draw, c, scene_index, story_second)
+        _draw_notification(draw, c, scene_index, story_second, lyric_notification)
         _draw_player(draw, c, story_second, pulse, bpm, dark)
     frame = _apply_camera_motion(frame, second, pulse, style, progress)
-    _draw_lyrics_overlay(frame, lyrics, second, c, dark)
     return frame
 
 
