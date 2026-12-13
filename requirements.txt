@@ -1,3 +1,7 @@
 streamlit==1.68.0
 librosa==1.0.1
 soundfile==0.14.0
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.34,<1.0
+python-multipart>=0.0.20,<1.0
+faster-whisper>=1.2,<2.0
