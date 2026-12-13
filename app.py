@@ -3,10 +3,10 @@ from uuid import uuid4
 
 import streamlit as st
 
-from audio_analysis import AudioReadError, analyze_audio
-from fragment_selection import make_fragment_preview, select_fragment
-from romantic_video import VIDEO_SECONDS, create_video
-from visual_style import select_visual_variants
+from backend.audio_analysis import AudioReadError, analyze_audio
+from backend.fragment_selection import make_fragment_preview, select_fragment
+from backend.romantic_video import VIDEO_SECONDS, create_video
+from backend.visual_style import select_visual_variants
 
 
 def clear_analysis() -> None:
