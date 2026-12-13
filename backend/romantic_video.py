@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import random
 from collections.abc import Callable
 from colorsys import hsv_to_rgb, rgb_to_hsv
@@ -919,6 +920,9 @@ def render_frame(
 
 
 def _ffmpeg_path() -> Path:
+    configured = os.environ.get("AI_MUSIC_ANIMATOR_FFMPEG")
+    if configured and Path(configured).is_file():
+        return Path(configured)
     root = Path(__file__).resolve().parents[1]
     paths = (
         root / ".tools/ffmpeg-8.1.1-essentials_build/bin/ffmpeg.exe",

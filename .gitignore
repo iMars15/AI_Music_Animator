@@ -2,6 +2,10 @@
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/release/
+frontend/backend-dist/
+frontend/build-resources/
+AI-Music-Animator-Backend.spec
 .vite/
 __pycache__/
 .tools/

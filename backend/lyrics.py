@@ -30,7 +30,12 @@ class LyricWord:
 def _load_model():
     from faster_whisper import WhisperModel
 
-    model_dir = Path(__file__).resolve().parents[1] / ".tools" / "whisper-models"
+    model_dir = Path(
+        os.environ.get(
+            "AI_MUSIC_ANIMATOR_MODEL_DIR",
+            str(Path(__file__).resolve().parents[1] / ".tools" / "whisper-models"),
+        )
+    )
     return WhisperModel(
         MODEL_NAME,
         device="cpu",

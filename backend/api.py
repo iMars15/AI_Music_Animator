@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
@@ -10,6 +11,7 @@ from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from fastapi.staticfiles import StaticFiles
 
 from .audio_analysis import AudioAnalysis, AudioReadError, analyze_audio
 from .fragment_selection import AudioFragment, make_fragment_preview, select_fragment
@@ -30,7 +32,12 @@ app.add_middleware(
 _analyses: dict[str, AudioAnalysis] = {}
 _jobs: dict[str, dict] = {}
 _state_lock = Lock()
-_output_dir = Path(__file__).resolve().parents[1] / "output"
+_output_dir = Path(
+    os.environ.get("AI_MUSIC_ANIMATOR_OUTPUT_DIR", str(Path(__file__).resolve().parents[1] / "output"))
+)
+_frontend_dir = Path(
+    os.environ.get("AI_MUSIC_ANIMATOR_FRONTEND_DIR", str(Path(__file__).resolve().parents[1] / "frontend" / "dist"))
+)
 _max_upload_bytes = 100 * 1024 * 1024
 
 
@@ -191,3 +198,26 @@ def generated_video(job_id: str, index: int) -> FileResponse:
     if not path.is_file():
         raise HTTPException(404, "Файл видео не найден.")
     return FileResponse(path, media_type="video/mp4", filename=f"ai-music-animator-{index + 1}.mp4")
+
+
+if (_frontend_dir / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=_frontend_dir / "assets"), name="frontend-assets")
+
+
+@app.get("/", include_in_schema=False)
+def frontend_index():
+    index = _frontend_dir / "index.html"
+    if index.is_file():
+        return FileResponse(index)
+    return {"name": app.title, "status": "ok", "docs": "/docs"}
+
+
+@app.get("/{frontend_path:path}", include_in_schema=False)
+def frontend_fallback(frontend_path: str):
+    index = _frontend_dir / "index.html"
+    requested = _frontend_dir / frontend_path
+    if requested.is_file():
+        return FileResponse(requested)
+    if index.is_file():
+        return FileResponse(index)
+    raise HTTPException(404, "Ресурс не найден.")
