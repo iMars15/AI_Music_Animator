@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 from hashlib import blake2b
+from random import Random
 
 import numpy as np
 
@@ -28,6 +29,7 @@ RETRO = VisualStyle("Ретро-аркада", -0.31, "pixel", 1.35, 1.25, 0.42,
 ENERGETIC = VisualStyle("Неоновый пульс", 0.21, "streak", 2.2, 1.5, 0.38)
 CYBER = VisualStyle("Киберпанк", 0.43, "streak", 1.9, 1.4, 0.3, "poster")
 GLASS = VisualStyle("Стеклянная романтика", -0.1, "orb", 0.92, 0.9, 0.66, "dreamscape")
+ALL_STYLES = (SOFT, PAPER, DREAM, MELODIC, CINEMATIC, RETRO, ENERGETIC, CYBER, GLASS)
 
 
 def select_visual_style(
@@ -55,12 +57,16 @@ def select_visual_style(
 
 
 def select_visual_variants(
-    analysis: AudioAnalysis, fragment: AudioFragment, count: int = 3
+    analysis: AudioAnalysis,
+    fragment: AudioFragment,
+    count: int = 3,
+    *,
+    variation: str = "",
 ) -> tuple[VisualStyle, ...]:
-    """Return distinct, music-matched directions for the same excerpt."""
+    """Return unique styles for this render and vary them between renders."""
     if count < 1:
         return ()
-    base = select_visual_style(analysis, fragment)
+    base = select_visual_style(analysis, fragment, variation=variation)
     duration = max(1.0, fragment.end_seconds - fragment.start_seconds)
     beats = sum(fragment.start_seconds <= beat < fragment.end_seconds for beat in analysis.beat_times)
     attacks = sum(fragment.start_seconds <= onset < fragment.end_seconds for onset in analysis.onset_times)
@@ -71,22 +77,42 @@ def select_visual_variants(
         candidates = (SOFT, PAPER, DREAM)
     else:
         candidates = (MELODIC, CINEMATIC, GLASS)
-    start = base.seed % len(candidates)
-    return tuple(
-        replace(
-            candidates[(start + index) % len(candidates)],
-            hue_shift=candidates[(start + index) % len(candidates)].hue_shift + ((base.seed >> (index * 7)) % 41 - 20) / 1000,
-            seed=base.seed + index + 1,
+    # Keep the music-matched family at the front, then allow other visual
+    # languages so repeat renders do not keep returning the same trio.
+    preferred = list(candidates)
+    remainder = [style for style in ALL_STYLES if style not in candidates]
+    chooser = Random(base.seed)
+    chooser.shuffle(preferred)
+    chooser.shuffle(remainder)
+    pool = preferred + remainder
+    result: list[VisualStyle] = []
+    for index in range(count):
+        template = pool[index % len(pool)]
+        cycle = index // len(pool)
+        seed = (base.seed + index + 1) & ((1 << 64) - 1)
+        hue_variation = ((seed >> 9) % 121 - 60) / 1000 + cycle * 0.037
+        result.append(
+            replace(
+                template,
+                hue_shift=(template.hue_shift + hue_variation) % 1.0,
+                motion_speed=template.motion_speed * (1 + cycle * 0.08),
+                seed=seed,
+            )
         )
-        for index in range(min(count, len(candidates)))
-    )
+    return tuple(result)
 
 
 def style_for_prompt(
-    analysis: AudioAnalysis, fragment: AudioFragment, prompt: str
+    analysis: AudioAnalysis,
+    fragment: AudioFragment,
+    prompt: str,
+    *,
+    variation: str = "",
 ) -> VisualStyle:
     """Apply local visual cues from a free-form prompt to a music-matched style."""
-    style = select_visual_style(analysis, fragment, variation=prompt.casefold())
+    style = select_visual_style(
+        analysis, fragment, variation=f"{prompt.casefold()}:{variation}"
+    )
     text = prompt.casefold()
     if any(word in text for word in ("pixel", "8-bit", "8 bit", "пиксел", "аркад")):
         style = replace(RETRO, hue_shift=style.hue_shift, seed=style.seed, name="Промт · пиксельная графика")
