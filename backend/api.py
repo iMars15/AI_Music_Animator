@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from .audio_analysis import AudioAnalysis, AudioReadError, analyze_audio
 from .fragment_selection import AudioFragment, make_fragment_preview, select_fragment
+from .lyrics import LyricWord, transcribe_lyrics
 from .romantic_video import VIDEO_SECONDS, create_video
 from .visual_style import select_visual_variants, style_for_prompt
 
@@ -104,7 +105,20 @@ def _render_job(job_id: str, analysis_id: str, fragment: AudioFragment, prompt: 
         if prompt.strip()
         else select_visual_variants(analysis, fragment, count=3, variation=variation)
     )
-    _jobs[job_id]["status"] = "rendering"
+    _jobs[job_id].update(status="transcribing", progress=2, current_variant=0)
+    lyrics: tuple[LyricWord, ...] = ()
+    lyrics_warning = ""
+    try:
+        lyrics = transcribe_lyrics(analysis, fragment)
+    except Exception as error:
+        # A transcription/model download failure should not prevent a video render.
+        lyrics_warning = f"Слова не распознаны: {error}"
+    _jobs[job_id].update(
+        status="rendering",
+        progress=5,
+        lyrics_word_count=len(lyrics),
+        lyrics_warning=lyrics_warning,
+    )
     videos = []
     try:
         for index, style in enumerate(styles):
@@ -114,8 +128,9 @@ def _render_job(job_id: str, analysis_id: str, fragment: AudioFragment, prompt: 
                 path,
                 fragment=fragment,
                 visual_style=style,
+                lyrics=lyrics,
                 on_progress=lambda percent, index=index: _jobs[job_id].update(
-                    progress=round((index * 100 + percent) / len(styles)),
+                    progress=5 + round((index * 100 + percent) / len(styles) * 0.95),
                     current_variant=index + 1,
                 ),
             )
@@ -128,7 +143,13 @@ def _render_job(job_id: str, analysis_id: str, fragment: AudioFragment, prompt: 
                     "url": f"/api/jobs/{job_id}/videos/{index}",
                 }
             )
-        _jobs[job_id].update(status="complete", progress=100, videos=videos)
+        _jobs[job_id].update(
+            status="complete",
+            progress=100,
+            videos=videos,
+            lyrics_word_count=len(lyrics),
+            lyrics_warning=lyrics_warning,
+        )
     except Exception as error:  # Keep the error on the job for the polling client.
         _jobs[job_id].update(status="failed", error=str(error), videos=videos)
 
@@ -142,7 +163,13 @@ def generate_video(request: GenerateRequest, background_tasks: BackgroundTasks) 
         raise HTTPException(422, "Длина фрагмента должна быть от 3 до 60 секунд.")
     fragment = AudioFragment(request.start_seconds, request.end_seconds)
     job_id = uuid4().hex
-    _jobs[job_id] = {"status": "queued", "progress": 0, "videos": []}
+    _jobs[job_id] = {
+        "status": "queued",
+        "progress": 0,
+        "videos": [],
+        "lyrics_word_count": 0,
+        "lyrics_warning": "",
+    }
     background_tasks.add_task(_render_job, job_id, request.analysis_id, fragment, request.prompt)
     return {"job_id": job_id, **_jobs[job_id]}
 

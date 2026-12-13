@@ -4,11 +4,12 @@ import math
 import random
 from collections.abc import Callable
 from colorsys import hsv_to_rgb, rgb_to_hsv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from subprocess import CalledProcessError, PIPE, Popen, run
 from tempfile import TemporaryDirectory
+from textwrap import wrap
 from uuid import uuid4
 
 import numpy as np
@@ -16,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .audio_analysis import AudioAnalysis
 from .fragment_selection import AudioFragment, select_fragment
+from .lyrics import LyricWord
 from .visual_style import MELODIC, VisualStyle, select_visual_style, style_for_prompt
 
 
@@ -51,41 +53,41 @@ DARK_COLORS = {
 }
 
 SCENES = (
-    ("ЗАЩИЩЁННЫЙ ЭКРАН", "ОТ ТВОЕГО ТЕЛЕФОНА", "lock"),
-    ("ПОДСКАЗКА СЕРДЦА", "ЭТО ЛЮБОВЬ", "heart"),
-    ("НОВОЕ СООБЩЕНИЕ", "ОТ ТВОЕГО СЕРДЦА", "message"),
-    ("ПРОВЕРКА ДОСТУПА", "ЭТО ЛЮБОВЬ", "code"),
-    ("СОХРАНЕНО В ПАМЯТИ", "СНОВА СНИТСЯ", "dream"),
+    ("INTRO", "SOUND STUDY", "lock"),
+    ("PULSE", "RHYTHM FOUND", "heart"),
+    ("FLOW", "MOVE WITH SOUND", "message"),
+    ("MOTION", "BUILD THE ENERGY", "code"),
+    ("OUTRO", "A MOMENT IN SOUND", "dream"),
 )
 
 STORY_ARCS = (
     (
-        ("ЗАЩИТИ СВОЮ ТАЙНУ", "ТВОЯ ЛИЧНАЯ ИСТОРИЯ"),
-        ("СИГНАЛ СЕРДЦА", "РИТМ НАЙДЕН"),
-        ("СООБЩЕНИЕ ДЛЯ ТЕБЯ", "ТЫ МНЕ СНИШЬСЯ"),
-        ("КОД К ТВОЕМУ СЕРДЦУ", "ПОПРОБУЙ ОТГАДАТЬ"),
-        ("ЗАПИШИ ЭТОТ МОМЕНТ", "ПУСТЬ ОН ОСТАНЕТСЯ"),
+        ("ПРОЧУВСТВУЙ РИТМ", "ЗВУК НАБИРАЕТ СИЛУ"),
+        ("БЛИЖЕ К БИТУ", "КАЖДЫЙ УДАР ВАЖЕН"),
+        ("ВОЛНА ДВИЖЕНИЯ", "СЛЕДУЙ ЗА МУЗЫКОЙ"),
+        ("ВЫШЕ ГРОМКОСТЬ", "ПОЙМАЙ ЭТОТ МОМЕНТ"),
+        ("РИТМ ОСТАЁТСЯ", "ЗВУК ВНУТРИ ТЕБЯ"),
     ),
     (
-        ("ДОБРО ПОЖАЛОВАТЬ", "В ТВОЙ МАЛЕНЬКИЙ МИР"),
-        ("СЕРДЦЕ ОСТАВИЛО ЗНАК", "СЛЕДУЙ ЗА НИМ"),
-        ("СООБЩЕНИЕ НАЙДЕНО", "ОНО БЫЛО О ТЕБЕ"),
-        ("УГАДАЙ КОДОВОЕ СЛОВО", "ПОДСКАЗКА УЖЕ РЯДОМ"),
-        ("ОТКРОЙ СВОЙ СЕКРЕТ", "ВСЁ ТОЛЬКО НАЧИНАЕТСЯ"),
+        ("НОЧНОЙ ПОТОК", "ГОРОД ДЫШИТ В ТАКТ"),
+        ("НЕОНОВЫЙ СЛЕД", "ЦВЕТА ПЛЫВУТ МИМО"),
+        ("СКОРОСТЬ РАСТЁТ", "БИТ ВЕДЁТ ВПЕРЁД"),
+        ("ПОЙМАЙ ИМПУЛЬС", "НЕ ОТПУСКАЙ ВОЛНУ"),
+        ("ПОСЛЕ ЗАКАТА", "МУЗЫКА НЕ СПИТ"),
     ),
     (
-        ("ЛИЧНОЕ СООБЩЕНИЕ", "ТОЛЬКО ДЛЯ ТЕБЯ"),
-        ("Я СОХРАНИЛА ЭТО", "В СВОЁМ СЕРДЦЕ"),
-        ("ПРИШЁЛ СЕКРЕТНЫЙ ЧАТ", "НЕ ПОКАЗЫВАЙ НИКОМУ"),
-        ("СОБЕРИ ПАРОЛЬ", "ОН ВСЁ ОБЪЯСНИТ"),
-        ("ТВОЯ ТАЙНА НАЙДЕНА", "ВОЗЬМИ ЕЁ С СОБОЙ"),
+        ("МЯГКИЙ РАССВЕТ", "ТИШИНА МЕЖДУ НОТ"),
+        ("ЛИНИИ ТАЮТ", "СВЕТ ТЕЧЁТ МЕДЛЕННО"),
+        ("ЛЁГКОЕ ДЫХАНИЕ", "ВРЕМЯ ЗАМЕДЛЯЕТСЯ"),
+        ("ЦВЕТНОЙ ТУМАН", "МЕЛОДИЯ НЕСЁТ"),
+        ("НОВЫЙ ДЕНЬ", "ЗВУК СТАНОВИТСЯ СВЕТОМ"),
     ),
     (
-        ("ПРОВЕРКА НА БЛИЗОСТЬ", "ВХОДИ ТИХО"),
-        ("ТЫ ПОЧУВСТВОВАЛА?", "ЭТО ТОТ САМЫЙ РИТМ"),
-        ("ТВОЁ СЕРДЦЕ ОНЛАЙН", "Я УЖЕ ЖДУ"),
-        ("ВПИШИ ПЕРВОЕ СЛОВО", "ДАЙ СЕРДЦУ ОТВЕТ"),
-        ("СОН СОХРАНЁН", "ВСТРЕЧА НАМ СНИТСЯ"),
+        ("БЕЗ ЛИШНИХ СЛОВ", "ТОЛЬКО ЧИСТЫЙ БИТ"),
+        ("ЗАПУСК СИГНАЛА", "ЧАСТОТА ПОЙМАНА"),
+        ("ЭНЕРГИЯ РАСТЁТ", "ВОЛНА ИДЁТ ВВЕРХ"),
+        ("НОВЫЙ ИМПУЛЬС", "МАКСИМУМ ДВИЖЕНИЯ"),
+        ("ЗВУК ВЫШЕ", "ДВИЖЕНИЕ ОСТАЁТСЯ"),
     ),
 )
 
@@ -246,7 +248,25 @@ def _draw_header(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], 
     _text(draw, (473, 173), f"0{scene_index + 1}", c["accent"], 12, True, "ma")
 
 
-def _draw_notification(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], scene_index: int, second: float) -> None:
+def _draw_notification(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    scene_index: int,
+    second: float,
+    lyric_message: tuple[str, float] | None = None,
+) -> None:
+    if lyric_message is not None:
+        message, message_start = lyric_message
+        elapsed = max(0.0, second - message_start)
+        x1 = -388 + int(424 * min(1.0, elapsed / 0.28))
+        _rounded(draw, (x1, 684, x1 + 414, 749), c["notification"], 19, c["outline"])
+        badge = c["pink"] if scene_index in (1, 3) else c["accent"]
+        draw.ellipse((x1 + 14, 696, x1 + 36, 718), fill=badge)
+        _text(draw, (x1 + 25, 707), "♫", c["white"], 12, True, "mm")
+        _text(draw, (x1 + 45, 691), "НОВОЕ СООБЩЕНИЕ ИЗ ТРЕКА", c["muted"], 9, True)
+        lines = wrap(message, width=43, max_lines=2) or [message]
+        _text(draw, (x1 + 45, 709), "\n".join(lines), c["ink"], 13, True)
+        return
     if second < 2.2 or second > 11.6:
         return
     alpha = min(1.0, (second - 2.2) / 0.3, (11.6 - second) / 0.3)
@@ -303,15 +323,24 @@ def _draw_heart_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, in
     _text(draw, (270, 786), "НАЙДЕНО: ♥   •   НУЖЕН ОТВЕТ", c["muted"], 10, False, "ma")
 
 
-def _draw_message_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, beat: float, story: tuple[tuple[str, str], ...]) -> None:
+def _draw_message_scene(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    story: tuple[tuple[str, str], ...],
+    lyric_message: tuple[str, float] | None = None,
+) -> None:
     _rounded(draw, (75, 299, 465, 837), c["white"], 30, c["outline"])
     draw.ellipse((104, 327, 151, 374), fill=c["accent_light"])
     _draw_heart(draw, (128, 350), 23, c["pink"], beat)
     _text(draw, (165, 328), "Твоё сердце", c["ink"], 14, True)
     _text(draw, (165, 351), "в сети • печатает...", c["muted"], 10)
     _text(draw, (430, 337), "•••", c["muted"], 16, True, "ma")
-    _rounded(draw, (112, 411, 384, 478), c["accent_light"], 20)
-    _text(draw, (135, 434), story[2][0], c["ink"], 16, True)
+    _rounded(draw, (112, 411, 384, 482), c["accent_light"], 20)
+    message = lyric_message[0] if lyric_message else story[2][0]
+    lines = wrap(message, width=25, max_lines=2) or [message]
+    _text(draw, (135, 426 if len(lines) > 1 else 434), "\n".join(lines), c["ink"], 14 if lyric_message else 16, True)
     _text(draw, (116, 491), "05:17", c["muted"], 9)
     if second > 7.1:
         _rounded(draw, (202, 517, 428, 568), c["accent"], 19)
@@ -419,9 +448,11 @@ def _draw_poster_direction(
         draw.line((center[0] + math.cos(angle)*inner, center[1] + math.sin(angle)*inner,
                    center[0] + math.cos(angle)*outer, center[1] + math.sin(angle)*outer),
                   fill=c["pink"] if ray % 3 == 0 else c["accent_light"], width=3)
-    _draw_heart(draw, center, 130, c["pink"], beat)
+    draw.ellipse((center[0]-72, center[1]-72, center[0]+72, center[1]+72), fill=c["pink"])
+    draw.ellipse((center[0]-38, center[1]-38, center[0]+38, center[1]+38), fill=c["accent"])
+    draw.ellipse((center[0]-13, center[1]-13, center[0]+13, center[1]+13), fill=c["background"])
     draw.rectangle((0, 0, WIDTH, 80), fill=c["background"])
-    _text(draw, (32, 28), "MUSIC FILM   /   01—05", c["muted"], 12, True)
+    _text(draw, (32, 28), f"SOUND STUDY   /   {scene_index+1:02d}", c["muted"], 12, True)
     _text(draw, (32, 650), title, c["ink"], 27, True)
     _text(draw, (32, 694), subtitle, c["accent"], 18, True)
     for index in range(38):
@@ -451,7 +482,8 @@ def _draw_dream_direction(
         points += [(WIDTH + 20, base_y + 75), (-20, base_y + 75)]
         draw.polygon(points, fill=c["accent_light"] if layer % 2 == 0 else c["background_glow"])
     draw.ellipse((172, 238, 368, 434), fill=c["accent_light"], outline=c["outline"], width=2)
-    _draw_heart(draw, (270, 334), 105, c["pink"], beat)
+    draw.ellipse((218, 282, 322, 386), fill=c["pink"])
+    draw.ellipse((245, 309, 295, 359), fill=c["accent"])
     rng = random.Random(42)
     for index in range(30):
         x = rng.randrange(WIDTH)
@@ -460,7 +492,7 @@ def _draw_dream_direction(
         draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=c["white"] if index % 2 else c["accent"])
     _text(draw, (270, 680), title, c["ink"], 27, True, "ma")
     _text(draw, (270, 724), subtitle, c["accent"], 18, True, "ma")
-    _text(draw, (270, 808), "✦    СЛЕДУЙ ЗА МЕЛОДИЕЙ    ✦", c["muted"], 12, True, "ma")
+    _text(draw, (270, 808), "✦    SOUND / LIGHT / MOTION    ✦", c["muted"], 12, True, "ma")
 
 
 def _draw_collage_direction(
@@ -479,7 +511,8 @@ def _draw_collage_direction(
     _rounded(draw, (38, 182, 482, 704), c["white"], 4, c["muted"], 2)
     draw.rectangle((218, 164, 330, 190), fill=c["pink"])
     draw.ellipse((150, 282, 390, 522), fill=c["accent_light"], outline=c["accent"], width=3)
-    _draw_heart(draw, (270, 402), 132, c["pink"], beat)
+    draw.ellipse((204, 336, 336, 468), fill=c["pink"])
+    draw.ellipse((240, 372, 300, 432), fill=c["accent"])
     _text(draw, (270, 570), title, c["ink"], 24, True, "ma")
     _text(draw, (270, 610), subtitle, c["accent"], 16, True, "ma")
     rng = random.Random(310)
@@ -530,12 +563,165 @@ def _draw_pixel_direction(
     _text(draw, (WIDTH//2, 610), title, c["ink"], 24, True, "ma")
     _text(draw, (WIDTH//2, 653), subtitle, c["accent"], 16, True, "ma")
     _rounded(draw, (58, 748, 482, 821), c["white"], 2, c["accent"], 2)
-    _text(draw, (WIDTH//2, 762), "♥  PLAYER  ♥", c["pink"], 15, True, "ma")
+    _text(draw, (WIDTH//2, 762), "SOUND IN MOTION", c["pink"], 15, True, "ma")
     for index in range(24):
         x = 93 + index*15
         height = 5 + int(20*abs(math.sin(second*4 + index*.72))*(.45 + beat))
         draw.rectangle((x, 804-height, x+7, 804), fill=c["accent"])
-    _text(draw, (WIDTH//2, 884), "PRESS  ♥  TO FEEL", c["muted"], 13, True, "ma")
+    _text(draw, (WIDTH//2, 884), "A MOMENT IN SOUND", c["muted"], 13, True, "ma")
+
+
+def _draw_kinetic_direction(
+    draw: ImageDraw.ImageDraw,
+    c: dict[str, tuple[int, int, int]],
+    second: float,
+    beat: float,
+    scene_index: int,
+    story: tuple[tuple[str, str], ...],
+) -> None:
+    """Full-frame music edit built from bold type, graphic shapes and motion."""
+    title, subtitle = story[scene_index]
+    phase = second * 3.2
+    # Large moving graphic shapes give the text a lively editorial backdrop.
+    for index in range(5):
+        y = 175 + index * 155 + int(math.sin(phase + index) * (22 + beat * 25))
+        x = int((second * (68 + index * 19) + index * 143) % (WIDTH + 220)) - 110
+        radius = 68 + index * 13 + int(beat * 24)
+        draw.ellipse((x-radius, y-radius, x+radius, y+radius),
+                     outline=c["accent_light"] if index % 2 else c["accent"], width=3 + index % 2)
+    draw.polygon(((0, 0), (WIDTH, 0), (WIDTH, 100 + int(beat*26)), (0, 215)), fill=c["background_glow"])
+    draw.polygon(((0, 700), (WIDTH, 570), (WIDTH, HEIGHT), (0, HEIGHT)), fill=c["accent_light"])
+    _text(draw, (34, 68), f"{scene_index+1:02d} / 05     SOUND IN MOTION", c["muted"], 12, True)
+    _text(draw, (WIDTH // 2, 440 + int(math.sin(phase)*12)), title, c["ink"], 34 + int(beat*4), True, "ma")
+    _text(draw, (WIDTH // 2, 494), subtitle, c["accent"], 17, True, "ma")
+    for index in range(31):
+        x = 26 + index * 16
+        height = 8 + int((13 + 19 * beat) * abs(math.sin(second * (4 + beat) + index * .71)))
+        draw.rounded_rectangle((x, 823-height, x+6, 823+height), radius=3,
+                               fill=c["pink"] if index % 5 == 0 else c["accent"])
+    draw.rectangle((0, 0, WIDTH, 9), fill=c["pink"])
+
+
+def _apply_camera_motion(
+    frame: Image.Image,
+    second: float,
+    level: float,
+    style: VisualStyle,
+    progress: float,
+) -> Image.Image:
+    """Add a gentle animated camera push with a stronger beat response."""
+    section_seconds = VIDEO_SECONDS / len(SCENES)
+    story_second = progress * VIDEO_SECONDS
+    section_phase = (story_second % section_seconds) / section_seconds
+    entry_push = max(0.0, 1.0 - section_phase / 0.32)
+    phase = second * (1.7 + style.motion_speed * 0.48) + (style.seed % 997) / 997
+    zoom = 1.0 + 0.018 * (0.5 + 0.5 * math.sin(phase)) + 0.045 * level + 0.028 * entry_push
+    zoom = min(1.11, zoom)
+    pan_x = math.sin(phase * 0.61) * (3 + 5 * level)
+    pan_y = math.cos(phase * 0.43) * (4 + 7 * entry_push)
+    x_offset = (WIDTH - WIDTH / zoom) / 2 + pan_x
+    y_offset = (HEIGHT - HEIGHT / zoom) / 2 + pan_y
+    return frame.transform(
+        (WIDTH, HEIGHT),
+        Image.Transform.AFFINE,
+        (1 / zoom, 0, x_offset, 0, 1 / zoom, y_offset),
+        resample=Image.Resampling.BICUBIC,
+    )
+
+
+def _lyric_message_at(
+    words: tuple[LyricWord, ...], second: float
+) -> tuple[str, float] | None:
+    """Return the active, word-timed lyric phrase for kinetic typography."""
+    if not words:
+        return None
+    current_index = None
+    for index, word in enumerate(words):
+        if word.start_seconds <= second + 0.035:
+            current_index = index
+        else:
+            break
+    if current_index is None or second - words[current_index].end_seconds > 0.7:
+        return None
+
+    # Group nearby words into readable editorial phrases.
+    groups: list[tuple[int, int]] = []
+    group_start = 0
+    for index in range(1, len(words)):
+        previous = words[index - 1]
+        pause = words[index].start_seconds - previous.end_seconds
+        punctuation = previous.text.rstrip().endswith((".", "!", "?", ",", ";", ":"))
+        if index - group_start >= 5 or pause > 0.62 or punctuation:
+            groups.append((group_start, index))
+            group_start = index
+    groups.append((group_start, len(words)))
+
+    for start, end in groups:
+        if start <= current_index < end:
+            visible = [word.text.strip() for word in words[start:end] if word.start_seconds <= second + 0.035]
+            return (" ".join(text for text in visible if text), words[start].start_seconds)
+    return None
+
+
+def _draw_lyric_artwork(
+    frame: Image.Image,
+    lyric: tuple[str, float] | None,
+    style: VisualStyle,
+    second: float,
+    c: dict[str, tuple[int, int, int]],
+    scene_index: int,
+) -> None:
+    """Set timed lyrics as expressive scene typography, never as subtitles."""
+    if not lyric:
+        return
+    text, phrase_start = lyric
+    if not text:
+        return
+    draw = ImageDraw.Draw(frame)
+    age = max(0.0, second - phrase_start)
+    scale = 1.0 + 0.035 * math.sin(age * 8 + style.seed % 13)
+    wobble = math.sin(second * 2.7 + style.seed % 17) * 8
+    if style.layout == "collage":
+        x, y = 270, 680 + wobble
+        _rounded(draw, (42, int(y-54), 498, int(y+50)), c["white"], 17, c["outline"], 2)
+        _text(draw, (x, y-18), text, c["ink"], int(25*scale), True, "ma")
+    elif style.layout == "poster":
+        x, y = 42, 734 + wobble
+        _text(draw, (x+2, y+3), text, c["background"], int(32*scale), True)
+        _text(draw, (x, y), text, c["ink"], int(32*scale), True)
+    elif style.layout == "pixel":
+        _text(draw, (270, 720+wobble), text.upper(), c["pink"], int(24*scale), True, "ma")
+    elif style.layout == "dreamscape":
+        _text(draw, (270, 690+wobble), text, c["white"], int(29*scale), True, "ma")
+    else:
+        y = 680 + wobble
+        # A compact highlight follows the lyric phrase like an editorial cut.
+        font = ImageFont.truetype(BOLD_FONT.path, 28) if isinstance(BOLD_FONT, ImageFont.FreeTypeFont) else BOLD_FONT
+        bounds = draw.textbbox((0, 0), text, font=font, anchor="mm")
+        width = min(WIDTH-48, max(180, bounds[2]-bounds[0]+38))
+        x0 = (WIDTH-width)//2
+        _rounded(draw, (x0, int(y-31), x0+width, int(y+32)), c["background_glow"], 14, c["pink"], 2)
+        _text(draw, (270, y-17), text, c["ink"], int(25*scale), True, "ma")
+
+
+def _style_for_lyric_mood(style: VisualStyle, lyrics: tuple[LyricWord, ...]) -> VisualStyle:
+    """Use clear lyric cues to nudge the color and motion toward the song's mood."""
+    text = " ".join(word.text.casefold() for word in lyrics)
+    moods = (
+        (("люб", "love", "сердц", "нежн", "скуч", "kiss", "kiss"), 0.92, 0.96),
+        (("ноч", "луна", "night", "dark", "тень", "один", "потер"), 0.68, 0.88),
+        (("танц", "party", "dance", "огонь", "взрыв", "бежим", "свобод"), 0.08, 1.16),
+        (("солнц", "лето", "море", "свет", "радост", "sun", "smile"), 0.14, 1.04),
+        (("сон", "мечт", "dream", "тихо", "дыши", "облак", "звезд"), 0.56, 0.82),
+    )
+    for words, hue, motion in moods:
+        if any(word in text for word in words):
+            return replace(
+                style,
+                hue_shift=(style.hue_shift * 0.62 + hue * 0.38) % 1.0,
+                motion_speed=style.motion_speed * motion,
+            )
+    return style
 
 
 def render_frame(
@@ -547,6 +733,9 @@ def render_frame(
     *,
     style: VisualStyle = MELODIC,
     duration: float = VIDEO_SECONDS,
+    lyrics: tuple[LyricWord, ...] = (),
+    _scene_override: int | None = None,
+    _transitions: bool = True,
 ) -> Image.Image:
     progress = second / duration
     story_second = progress * VIDEO_SECONDS
@@ -554,44 +743,76 @@ def render_frame(
     c = _palette(style.hue_shift, dark)
     frame = _background(c["background"], c["background_glow"]).copy()
     draw = ImageDraw.Draw(frame)
-    scene_index = min(4, int(progress * 5))
+    scene_index = _scene_override if _scene_override is not None else min(4, int(progress * 5))
     pulse = min(1.0, max(0.0, (level * style.pulse_gain - 0.28) / 0.72))
+    lyric_message = _lyric_message_at(lyrics, second)
     if style.layout != "mobile":
         renderer = {
             "poster": _draw_poster_direction,
             "dreamscape": _draw_dream_direction,
             "collage": _draw_collage_direction,
             "pixel": _draw_pixel_direction,
+            "kinetic": _draw_kinetic_direction,
         }[style.layout]
         renderer(draw, c, second, pulse, scene_index, story)
-        return frame
-    scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
-    motion = second * style.motion_speed
-    generator = random.Random(style.seed)
-    for index in range(18):
-        x = (generator.randrange(WIDTH) + int(motion * (7 + index % 4))) % WIDTH
-        y = 128 + (generator.randrange(720) + int(motion * 13)) % 720
-        radius = 3 + round(pulse * 5)
-        if style.pattern == "orb":
-            draw.ellipse((x - radius, y - radius, x + radius, y + radius), outline=c["outline"], width=2)
-        elif style.pattern == "streak":
-            draw.line((x - radius * 2, y + radius, x + radius * 2, y - radius), fill=c["accent_light"], width=2)
-        else:
-            draw.polygon(((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)), fill=c["accent_light"])
-    _draw_status_bar(draw, c, story_second)
-    _draw_header(draw, c, scene_index, pulse, story)
-    if scene_index == 0:
-        _draw_lock_scene(draw, c, scene_time, pulse)
-    elif scene_index == 1:
-        _draw_heart_scene(draw, c, pulse, story_second, story)
-    elif scene_index == 2:
-        _draw_message_scene(draw, c, scene_time, pulse, story)
-    elif scene_index == 3:
-        _draw_code_scene(draw, c, story_second, pulse, code, f"{code.capitalize()} — то, что нужно")
     else:
-        _draw_dream_scene(draw, c, story_second, pulse, story)
-    _draw_notification(draw, c, scene_index, story_second)
-    _draw_player(draw, c, story_second, pulse, bpm, dark)
+        scene_time = story_second - (scene_index / 5) * VIDEO_SECONDS
+        motion = second * style.motion_speed
+        generator = random.Random(style.seed)
+        for index in range(18):
+            x = (generator.randrange(WIDTH) + int(motion * (7 + index % 4))) % WIDTH
+            y = 128 + (generator.randrange(720) + int(motion * 13)) % 720
+            radius = 3 + round(pulse * 5)
+            if style.pattern == "orb":
+                draw.ellipse((x - radius, y - radius, x + radius, y + radius), outline=c["outline"], width=2)
+            elif style.pattern == "streak":
+                draw.line((x - radius * 2, y + radius, x + radius * 2, y - radius), fill=c["accent_light"], width=2)
+            else:
+                draw.polygon(((x, y - radius), (x + radius, y), (x, y + radius), (x - radius, y)), fill=c["accent_light"])
+        _draw_status_bar(draw, c, story_second)
+        _draw_header(draw, c, scene_index, pulse, story)
+        if scene_index == 0:
+            _draw_lock_scene(draw, c, scene_time, pulse)
+        elif scene_index == 1:
+            _draw_heart_scene(draw, c, pulse, story_second, story)
+        elif scene_index == 2:
+            _draw_message_scene(draw, c, scene_time, pulse, story, lyric_message)
+        elif scene_index == 3:
+            _draw_code_scene(draw, c, story_second, pulse, code, f"{code.capitalize()} — то, что нужно")
+        else:
+            _draw_dream_scene(draw, c, story_second, pulse, story)
+        _draw_player(draw, c, story_second, pulse, bpm, dark)
+    frame = _apply_camera_motion(frame, second, pulse, style, progress)
+    if style.layout != "mobile":
+        _draw_lyric_artwork(frame, lyric_message, style, second, c, scene_index)
+    # Reveal every new scene with a short diagonal wipe from the previous one.
+    section_seconds = duration / 5
+    transition_seconds = min(0.42, section_seconds * 0.18)
+    section_position = second % section_seconds
+    if _transitions and scene_index > 0 and section_position < transition_seconds:
+        previous = render_frame(
+            second,
+            level,
+            bpm,
+            story,
+            code,
+            style=style,
+            duration=duration,
+            lyrics=lyrics,
+            _scene_override=scene_index - 1,
+            _transitions=False,
+        )
+        reveal = min(1.0, max(0.0, section_position / transition_seconds))
+        direction = -1 if (style.seed + scene_index) % 2 else 1
+        edge = int(reveal * (WIDTH + 90))
+        mask = Image.new("L", (WIDTH, HEIGHT), 0)
+        mask_draw = ImageDraw.Draw(mask)
+        if direction > 0:
+            mask_draw.polygon(((edge - 45, 0), (WIDTH, 0), (WIDTH, HEIGHT), (edge + 45, HEIGHT)), fill=255)
+        else:
+            reverse_edge = WIDTH - edge
+            mask_draw.polygon(((0, 0), (reverse_edge + 45, 0), (reverse_edge - 45, HEIGHT), (0, HEIGHT)), fill=255)
+        frame = Image.composite(frame, previous, mask)
     return frame
 
 
@@ -625,6 +846,7 @@ def create_video(
     fragment: AudioFragment | None = None,
     visual_style: VisualStyle | None = None,
     prompt: str = "",
+    lyrics: tuple[LyricWord, ...] = (),
     on_progress: Callable[[int], None] | None = None,
 ) -> VideoResult:
     try:
@@ -637,9 +859,10 @@ def create_video(
     excerpt_seconds = end - start
     excerpt = fragment.samples_from(analysis)
     if prompt.strip():
-        style = style_for_prompt(analysis, fragment, prompt)
+        style = style_for_prompt(analysis, fragment, prompt, variation=uuid4().hex)
     else:
         style = visual_style or select_visual_style(analysis, fragment, variation=uuid4().hex)
+    style = _style_for_lyric_mood(style, lyrics)
     story_id = style.seed % len(STORY_ARCS)
     story = STORY_ARCS[story_id]
     audio = np.clip(excerpt * 0.97, -1.0, 1.0)
@@ -711,16 +934,25 @@ def create_video(
                     if beat_index >= 0:
                         strength = max(strength, math.exp(-(source_position - beats[beat_index]) * 12))
                     frame = render_frame(
-                        position, strength, analysis.tempo_bpm, story, style=style, duration=video_duration
+                        position,
+                        strength,
+                        analysis.tempo_bpm,
+                        story,
+                        style=style,
+                        duration=video_duration,
+                        lyrics=lyrics,
                     )
                     try:
                         process.stdin.write(frame.tobytes())
                     except (BrokenPipeError, OSError) as error:
                         stderr = process.stderr.read()
-                        process.wait()
+                        return_code = process.wait()
+                        details = stderr.decode("utf-8", errors="replace").strip()
+                        if not details:
+                            details = f"процесс завершился с кодом {return_code}; {error}"
                         raise RuntimeError(
                             f"FFmpeg остановился во время создания видео: "
-                            f"{stderr.decode('utf-8', errors='replace')[-700:]}"
+                            f"{details[-700:]}"
                         ) from error
                     if on_progress and (frame_index % 20 == 19 or frame_index + 1 == frame_count):
                         on_progress(round((frame_index + 1) / frame_count * 95))
