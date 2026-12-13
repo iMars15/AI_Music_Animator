@@ -1,0 +1,559 @@
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass
+from pathlib import Path
+from subprocess import CalledProcessError, PIPE, Popen, run
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from audio_analysis import AudioAnalysis
+from fragment_selection import AudioFragment, select_fragment
+
+
+WIDTH, HEIGHT = 540, 960
+OUTPUT_WIDTH, OUTPUT_HEIGHT = 1080, 1920
+FPS = 20
+VIDEO_SECONDS = 12
+SAMPLE_RATE = 44_100
+
+LIGHT_COLORS = {
+    "background": (246, 232, 250),
+    "background_glow": (255, 224, 242),
+    "accent": (130, 102, 221),
+    "accent_light": (235, 222, 250),
+    "pink": (228, 105, 165),
+    "ink": (43, 35, 57),
+    "muted": (154, 140, 164),
+    "white": (255, 255, 255),
+    "outline": (233, 223, 239),
+    "notification": (255, 250, 255),
+}
+DARK_COLORS = {
+    "background": (33, 17, 56),
+    "background_glow": (93, 46, 109),
+    "accent": (252, 150, 203),
+    "accent_light": (112, 67, 133),
+    "pink": (255, 122, 184),
+    "ink": (250, 236, 255),
+    "muted": (204, 179, 216),
+    "white": (50, 37, 73),
+    "outline": (104, 78, 123),
+    "notification": (67, 46, 89),
+}
+
+SCENES = (
+    ("ЗАЩИЩЁННЫЙ ЭКРАН", "ОТ ТВОЕГО ТЕЛЕФОНА", "lock"),
+    ("ПОДСКАЗКА СЕРДЦА", "ЭТО ЛЮБОВЬ", "heart"),
+    ("НОВОЕ СООБЩЕНИЕ", "ОТ ТВОЕГО СЕРДЦА", "message"),
+    ("ПРОВЕРКА ДОСТУПА", "ЭТО ЛЮБОВЬ", "code"),
+    ("СОХРАНЕНО В ПАМЯТИ", "СНОВА СНИТСЯ", "dream"),
+)
+
+
+@dataclass(frozen=True)
+class VideoResult:
+    path: Path
+    duration_seconds: float
+    start_seconds: float
+    end_seconds: float
+    is_original_reference: bool = False
+
+
+def _find_font(bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = (
+        [
+            Path("C:/Windows/Fonts/arialbd.ttf"),
+            Path("C:/Windows/Fonts/segoeuib.ttf"),
+        ]
+        if bold
+        else [Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/segoeui.ttf")]
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return ImageFont.truetype(str(candidate), 20)
+    return ImageFont.load_default()
+
+
+FONT = _find_font()
+BOLD_FONT = _find_font(bold=True)
+RESIZED_FONTS: dict[tuple[bool, int], ImageFont.FreeTypeFont | ImageFont.ImageFont] = {}
+
+
+def _text(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int, int],
+    value: str,
+    color: tuple[int, int, int],
+    size: int = 18,
+    bold: bool = False,
+    anchor: str | None = None,
+) -> None:
+    font = BOLD_FONT if bold else FONT
+    if isinstance(font, ImageFont.FreeTypeFont):
+        font = RESIZED_FONTS.setdefault((bold, size), ImageFont.truetype(font.path, size))
+    draw.text(xy, value, fill=color, font=font, anchor=anchor)
+
+
+def _heart_points(center: tuple[float, float], size: float) -> list[tuple[int, int]]:
+    cx, cy = center
+    points = []
+    for step in range(121):
+        angle = math.tau * step / 120
+        x = 16 * math.sin(angle) ** 3
+        y = 13 * math.cos(angle) - 5 * math.cos(2 * angle) - 2 * math.cos(3 * angle) - math.cos(4 * angle)
+        points.append((round(cx + x * size / 32), round(cy - y * size / 32)))
+    return points
+
+
+def _draw_heart(
+    draw: ImageDraw.ImageDraw,
+    center: tuple[float, float],
+    size: float,
+    color: tuple[int, int, int],
+    beat: float,
+) -> None:
+    pulse = 1 + 0.045 * max(0, beat)
+    draw.polygon(_heart_points(center, size * pulse), fill=color)
+
+
+def _rounded(
+    draw: ImageDraw.ImageDraw,
+    box: tuple[int, int, int, int],
+    color: tuple[int, int, int],
+    radius: int = 22,
+    outline: tuple[int, int, int] | None = None,
+    width: int = 1,
+) -> None:
+    draw.rounded_rectangle(box, radius=radius, fill=color, outline=outline, width=width)
+
+
+def _draw_background(frame: Image.Image, dark: bool) -> None:
+    top = DARK_COLORS["background"] if dark else LIGHT_COLORS["background"]
+    glow = DARK_COLORS["background_glow"] if dark else LIGHT_COLORS["background_glow"]
+    pixels = np.asarray(frame).copy()
+    x_gradient = np.arange(WIDTH, dtype=np.float32)[None, :, None] / WIDTH
+    y_gradient = np.arange(HEIGHT, dtype=np.float32)[:, None, None] / HEIGHT
+    gradient = 0.58 * x_gradient + 0.42 * y_gradient
+    color_a = np.array(top, dtype=np.float32).reshape(1, 1, 3)
+    color_b = np.array(glow, dtype=np.float32).reshape(1, 1, 3)
+    frame.paste(Image.fromarray(np.clip(color_a * (1 - gradient) + color_b * gradient, 0, 255).astype(np.uint8)))
+
+
+def _draw_lock(draw: ImageDraw.ImageDraw, center_x: int, center_y: int, color: tuple[int, int, int], locked: bool, scale: float = 1) -> None:
+    radius = int(18 * scale)
+    x1, y1 = int(center_x - radius), int(center_y - radius // 2)
+    x2, y2 = int(center_x + radius), int(center_y + radius)
+    draw.rounded_rectangle((int(center_x - 17 * scale), int(center_y - 29 * scale), int(center_x + 17 * scale), int(center_y + 5 * scale)), radius=int(16 * scale), outline=color, width=max(3, int(5 * scale)))
+    if not locked:
+        white = LIGHT_COLORS["white"] if color == LIGHT_COLORS["accent"] else DARK_COLORS["white"]
+        draw.rectangle((int(center_x + 7 * scale), int(center_y - 27 * scale), int(center_x + 19 * scale), int(center_y - 5 * scale)), fill=white)
+    draw.rounded_rectangle((x1, int(y1 + 16 * scale), x2, int(y2 + 19 * scale)), radius=int(6 * scale), fill=color)
+    draw.ellipse((int(center_x - 2 * scale), int(center_y - 1 * scale), int(center_x + 2 * scale), int(center_y + 5 * scale)), fill=(255, 255, 255))
+    draw.rounded_rectangle((int(center_x - 1.5 * scale), int(center_y + 3 * scale), int(center_x + 1.5 * scale), int(center_y + 10 * scale)), radius=2, fill=(255, 255, 255))
+
+
+def _draw_status_bar(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float) -> None:
+    _text(draw, (32, 29), "9:41", c["ink"], 16, True)
+    # Minimal phone status icons are part of the frame artwork.
+    for index, height in enumerate((8, 11, 14, 17)):
+        x = WIDTH - 98 + index * 6
+        draw.rounded_rectangle((x, 36 - height, x + 3, 36), radius=2, fill=c["ink"])
+    draw.arc((WIDTH - 61, 20, WIDTH - 38, 40), 200, 340, fill=c["ink"], width=2)
+    draw.arc((WIDTH - 56, 23, WIDTH - 43, 38), 200, 340, fill=c["ink"], width=2)
+    draw.ellipse((WIDTH - 52, 33, WIDTH - 47, 38), fill=c["ink"])
+    draw.rounded_rectangle((WIDTH - 30, 22, WIDTH - 8, 35), radius=4, outline=c["ink"], width=2)
+    draw.rectangle((WIDTH - 7, 26, WIDTH - 4, 31), fill=c["ink"])
+    _rounded(draw, (32, 63, 151, 94), c["accent_light"], 18)
+    _text(draw, (44, 71), "♥  LOVE OS", c["accent"], 12, True)
+    _text(draw, (WIDTH - 32, 71), f"{min(5, int(second / (VIDEO_SECONDS / 5)) + 1):02d} / 05", c["muted"], 13, anchor="ra")
+    progress = max(0.1, min(5, (second / VIDEO_SECONDS) * 5 + 0.1))
+    for index in range(5):
+        left, right = 32 + index * 101, 112 + index * 101
+        fill = c["pink"] if index < progress else c["outline"]
+        draw.rounded_rectangle((left, 108, right, 113), radius=2, fill=fill)
+
+
+def _draw_header(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], scene_index: int, beat: float) -> None:
+    title, subtitle, kind = SCENES[scene_index]
+    _rounded(draw, (36, 150, 504, 267), c["white"], 26, c["outline"])
+    _rounded(draw, (51, 166, 112, 230), c["accent_light"], 19)
+    if kind == "heart":
+        _draw_heart(draw, (81, 197), 30, c["pink"], beat)
+    elif kind == "message":
+        draw.rounded_rectangle((65, 182, 98, 207), radius=9, fill=c["accent"])
+        draw.polygon([(76, 205), (73, 215), (86, 206)], fill=c["accent"])
+        _text(draw, (82, 184), "•••", c["white"], 10, True, "ma")
+    else:
+        _draw_lock(draw, 82, 189, c["accent"], kind == "lock", 0.76)
+    _text(draw, (131, 177), title, c["muted"], 12, True)
+    _text(draw, (131, 203), subtitle, c["ink"], 22, True)
+    _rounded(draw, (456, 169, 490, 194), c["accent_light"], 13)
+    _text(draw, (473, 173), f"0{scene_index + 1}", c["accent"], 12, True, "ma")
+
+
+def _draw_notification(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], scene_index: int, second: float) -> None:
+    if second < 2.2 or second > 11.6:
+        return
+    alpha = min(1.0, (second - 2.2) / 0.3, (11.6 - second) / 0.3)
+    if alpha <= 0:
+        return
+    x1 = -118 + int(138 * min(1, (second - 2.2) / 0.35))
+    _rounded(draw, (x1, 691, x1 + 230, 741), c["notification"], 18, c["outline"])
+    badge = c["pink"] if scene_index == 3 else c["accent"]
+    draw.ellipse((x1 + 14, 708, x1 + 26, 720), fill=badge)
+    labels = ["ПОДСКАЗКА", "НОВОЕ СООБЩЕНИЕ", "СЕРДЦЕ В СЕТИ", "ЗАЩИТА СЕРДЦА", "СОН СОХРАНЁН"]
+    _text(draw, (x1 + 35, 701), labels[scene_index], c["ink"], 10, True)
+    _text(draw, (x1 + 35, 719), "КЛЮЧ  ♥  ЛЮБОВЬ", c["muted"], 9)
+
+
+def _draw_lock_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, beat: float) -> None:
+    _rounded(draw, (73, 294, 467, 834), c["white"], 32, c["outline"])
+    _text(draw, (105, 326), "ЭКРАН БЛОКИРОВКИ", c["muted"], 12, True)
+    _text(draw, (436, 327), "● ЗАЩИЩЕНО", c["muted"], 9, anchor="ra")
+    draw.ellipse((220, 372, 320, 472), fill=c["accent_light"])
+    _draw_lock(draw, 270, 426, c["accent"], locked=second < 1.1, scale=1.35)
+    _text(draw, (270, 492), "Введите код", c["ink"], 20, True, "ma")
+    entered = min(4, max(0, int((second - 0.45) * 1.4)))
+    for index in range(4):
+        fill = c["accent"] if index < entered else c["outline"]
+        draw.ellipse((227 + 32 * index, 521, 241 + 32 * index, 535), fill=fill)
+    for index, label in enumerate("123456789"):
+        row, column = divmod(index, 3)
+        cx, cy = 196 + column * 74, 595 + row * 60
+        selected = index == int(second * 2) % 10
+        key_background = c["accent_light"] if selected else tuple(min(255, channel + 3) for channel in c["white"])
+        _rounded(draw, (cx - 23, cy - 22, cx + 23, cy + 22), key_background, 23)
+        _text(draw, (cx, cy - 1), label, c["ink"], 18, False, "mm")
+    _text(draw, (270, 792), "FACE ID НЕДОСТУПЕН", c["muted"], 10, False, "ma")
+
+
+def _draw_heart_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], beat: float, second: float) -> None:
+    _rounded(draw, (53, 296, 487, 836), c["white"], 30, c["outline"])
+    _text(draw, (87, 332), "УВЕДОМЛЕНИЕ", c["muted"], 12, True)
+    _rounded(draw, (389, 317, 462, 346), c["accent_light"], 16)
+    _text(draw, (425, 324), "♡  NEW", c["pink"], 11, True, "ma")
+    _rounded(draw, (84, 380, 456, 644), c["accent_light"], 26, c["outline"])
+    _text(draw, (105, 405), "ПОДСКАЗКА № 1", c["muted"], 12, True)
+    _text(draw, (425, 405), "+", c["muted"], 24, False, "ma")
+    center_y = 500 + math.sin(second * 2.3) * 4
+    _draw_heart(draw, (270, center_y), 102, c["pink"], beat)
+    _draw_lock(draw, 270, int(center_y + 7), (255, 255, 255), False, 0.68)
+    _text(draw, (270, 587), "ЭТО ЛЮБОВЬ", c["pink"], 29, True, "ma")
+    _rounded(draw, (83, 670, 452, 737), c["accent_light"], 18)
+    _text(draw, (105, 687), "ИСКАТЬ ПАРОЛЬ", c["muted"], 10, True)
+    _text(draw, (105, 706), "Какой пароль?", c["ink"], 18, True)
+    _rounded(draw, (319, 661, 464, 711), c["notification"], 18, c["outline"])
+    _text(draw, (338, 674), "♥  ПОДСКАЗКА НАЙДЕНА", c["accent"], 9, True)
+    _text(draw, (338, 691), "КЛЮЧ  ♥  ЛЮБОВЬ", c["muted"], 8)
+    _text(draw, (270, 786), "НАЙДЕНО: ♥   •   НУЖЕН ОТВЕТ", c["muted"], 10, False, "ma")
+
+
+def _draw_message_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, beat: float) -> None:
+    _rounded(draw, (75, 299, 465, 837), c["white"], 30, c["outline"])
+    draw.ellipse((104, 327, 151, 374), fill=c["accent_light"])
+    _draw_heart(draw, (128, 350), 23, c["pink"], beat)
+    _text(draw, (165, 328), "Твоё сердце", c["ink"], 14, True)
+    _text(draw, (165, 351), "в сети • печатает...", c["muted"], 10)
+    _text(draw, (430, 337), "•••", c["muted"], 16, True, "ma")
+    _rounded(draw, (112, 411, 384, 478), c["accent_light"], 20)
+    _text(draw, (135, 434), "Пароль от сердца?", c["ink"], 17, True)
+    _text(draw, (116, 491), "05:17", c["muted"], 9)
+    if second > 7.1:
+        _rounded(draw, (202, 517, 428, 568), c["accent"], 19)
+        answer = "ЛЮБОВЬ"[: min(6, max(1, int((second - 7.1) * 4)))]
+        _text(draw, (222, 536), answer, (255, 255, 255), 15, True)
+        _rounded(draw, (96, 775, 445, 809), c["accent_light"], 15)
+        _text(draw, (270, 786), "↗  ОТПРАВЛЕНО С ЛЮБОВЬЮ", c["accent"], 10, True, "ma")
+    else:
+        _rounded(draw, (96, 758, 445, 810), c["accent_light"], 17)
+        _text(draw, (117, 775), "iMessage", c["muted"], 11)
+        draw.ellipse((405, 766, 436, 797), fill=c["accent"])
+        _text(draw, (420, 770), "↑", (255, 255, 255), 17, True, "ma")
+
+
+def _draw_code_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, beat: float) -> None:
+    _rounded(draw, (64, 294, 476, 841), c["white"], 32, c["outline"])
+    _text(draw, (98, 322), "ПАРОЛЬ ОТ СЕРДЦА", c["muted"], 12, True)
+    _text(draw, (434, 322), "♥ 01", c["pink"], 11, True, "ra")
+    draw.ellipse((188, 367, 352, 531), outline=c["outline"], width=2)
+    _draw_heart(draw, (270, 450), 120, c["pink"], beat)
+    _draw_lock(draw, 270, 451, (255, 255, 255), False, 0.78)
+    _text(draw, (270, 556), "Введите пароль", c["ink"], 18, True, "ma")
+    entered = min(6, max(0, int((second - 10.3) * 7)))
+    code = "ЛЮБОВЬ"
+    for index in range(6):
+        x1 = 98 + index * 56
+        chosen = index < entered
+        fill = c["pink"] if chosen else c["accent_light"]
+        _rounded(draw, (x1, 579, x1 + 49, 633), fill, 13)
+        symbol = code[index] if chosen else "•"
+        _text(draw, (x1 + 24, 589), symbol, (255, 255, 255) if chosen else c["muted"], 21, True, "ma")
+    is_correct = entered == 6
+    button_color = c["pink"] if is_correct else c["accent"]
+    _rounded(draw, (96, 680, 444, 740), button_color, 18)
+    button_text = "ПАРОЛЬ ПРИНЯТ  ✓" if is_correct else f"ВВЕДЕНО {entered} ИЗ 6"
+    _text(draw, (270, 698), button_text, (255, 255, 255), 13, True, "ma")
+    _rounded(draw, (300, 653, 447, 704), c["notification"], 16, c["outline"])
+    _text(draw, (315, 665), "♙  ЗАЩИТА СЕРДЦА", c["ink"], 9, True)
+    _text(draw, (315, 682), "ПРОВЕРКА КОДА...", c["muted"], 8)
+    caption = "Любовь — правильный ответ" if is_correct else "Любовь — правильный ответ"
+    _text(draw, (270, 769), caption, c["muted"], 12, False, "ma")
+
+
+def _draw_dream_scene(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, beat: float) -> None:
+    _rounded(draw, (82, 292, 458, 842), c["white"], 34, c["outline"])
+    _text(draw, (120, 326), "РЕЖИМ СНА", c["muted"], 12, True)
+    _text(draw, (425, 326), "03:33 Ⅱ", c["muted"], 11, anchor="ra")
+    dark = c is DARK_COLORS
+    sky = (89, 54, 105) if dark else (251, 234, 247)
+    for y, wave_height in ((459, 20), (502, 17), (547, 22), (592, 17)):
+        points = []
+        for x in range(91, 450, 8):
+            wave = math.sin((x / 74) + second * 1.5) * wave_height
+            points.append((x, round(y + wave)))
+        points.extend([(449, y + 38), (91, y + 38)])
+        draw.polygon(points, fill=sky)
+    _draw_heart(draw, (270, 524), 118, c["pink"], beat)
+    generator = random.Random(34)
+    for _ in range(12):
+        x = generator.randint(105, 435)
+        y = generator.randint(431, 675)
+        draw.ellipse((x, y, x + 2, y + 2), fill=c["muted"])
+    _rounded(draw, (101, 727, 438, 784), c["accent_light"], 19)
+    _text(draw, (270, 737), "ЛЮБОВЬ", c["pink"], 23, True, "ma")
+    _text(draw, (270, 763), "СНОВА СНИТСЯ МНЕ", c["muted"], 11, True, "ma")
+    _rounded(draw, (129, 795, 410, 827), c["accent_light"], 16)
+    _text(draw, (270, 802), "СОН СОХРАНЁН  ♡", c["accent"], 10, True, "ma")
+
+
+def _draw_player(draw: ImageDraw.ImageDraw, c: dict[str, tuple[int, int, int]], second: float, level: float, bpm: float | None) -> None:
+    dark = c is DARK_COLORS
+    top, bottom = 851, 942
+    _rounded(draw, (31, top, 509, bottom), c["white"], 22, c["outline"])
+    _rounded(draw, (44, top + 12, 96, top + 65), c["pink"] if dark else c["accent_light"], 15)
+    _draw_heart(draw, (70, top + 38), 29, c["white"], level)
+    _text(draw, (108, top + 17), "ЛЮБОВЬ", c["ink"], 16, True)
+    _text(draw, (108, top + 43), f"{bpm:.0f} BPM · LOVE OS" if bpm else "сейчас играет", c["muted"], 9)
+    for index in range(23):
+        x = 275 + index * 8
+        phase = second * max(2.5, (bpm or 110) / 12) + index * 0.83
+        height = 8 + int((0.26 + 0.74 * abs(math.sin(phase))) * (27 + 10 * level))
+        color = c["pink"] if dark else c["accent"]
+        draw.rounded_rectangle((x, top + 40 - height // 2, x + 4, top + 40 + height // 2), radius=2, fill=color)
+    draw.rounded_rectangle((460, top + 30, 466, top + 52), radius=2, fill=c["accent"])
+    draw.rounded_rectangle((473, top + 30, 479, top + 52), radius=2, fill=c["accent"])
+    progress = second / VIDEO_SECONDS
+    _rounded(draw, (32, 952, 508, 957), c["outline"], 3)
+    _rounded(draw, (32, 952, int(32 + 476 * progress), 957), c["pink"] if dark else c["accent"], 3)
+
+
+def render_frame(second: float, level: float, bpm: float | None, story_offset: float = 0.0) -> Image.Image:
+    frame = Image.new("RGB", (WIDTH, HEIGHT))
+    dark = (second % VIDEO_SECONDS) >= 8.25 + story_offset
+    c = DARK_COLORS if dark else LIGHT_COLORS
+    _draw_background(frame, dark)
+    draw = ImageDraw.Draw(frame)
+    phase = (second / VIDEO_SECONDS) * 5
+    scene_index = min(4, int(phase))
+    scene_time = second - (scene_index / 5) * VIDEO_SECONDS
+    pulse = min(1.0, max(0.0, (level - 0.28) / 0.72))
+    _draw_status_bar(draw, c, second)
+    _draw_header(draw, c, scene_index, pulse)
+    for index in range(18):
+        x = (index * 97 + int(second * (7 + index % 4))) % WIDTH
+        y = (145 + index * 113 + int(second * 13)) % 840
+        draw.ellipse((x, y, x + 3, y + 3), fill=c["accent_light"])
+    if scene_index in (0, 1) and not dark:
+        if scene_index == 0:
+            _draw_lock_scene(draw, c, scene_time, pulse)
+        else:
+            _draw_heart_scene(draw, c, pulse, second)
+    elif scene_index == 2:
+        _draw_message_scene(draw, c, scene_time, pulse)
+    elif scene_index == 3 or dark:
+        _draw_code_scene(draw, c, second, pulse)
+    elif scene_index == 4:
+        _draw_dream_scene(draw, c, second, pulse)
+    else:
+        _draw_heart_scene(draw, c, pulse, second)
+    _draw_notification(draw, c, scene_index, second)
+    _draw_player(draw, c, second, pulse, bpm)
+    return frame
+
+
+def _ffmpeg_path() -> Path:
+    root = Path(__file__).parent
+    paths = (
+        root / ".tools/ffmpeg-8.1.1-essentials_build/bin/ffmpeg.exe",
+        root / ".tools/ffmpeg-8.1.1-essentials_build/bin/ffmpeg",
+    )
+    for path in paths:
+        if path.is_file():
+            return path
+    raise FileNotFoundError("FFmpeg не установлен рядом с проектом.")
+
+
+def _beat_strength(analysis: AudioAnalysis, second: float) -> float:
+    location = int(second * analysis.sample_rate)
+    window = int(analysis.sample_rate * 0.12)
+    start = max(0, location - window // 2)
+    section = analysis.samples[start : start + window]
+    if section.size == 0:
+        return 0.0
+    rms = float(np.sqrt(np.mean(section.astype(np.float64) ** 2)))
+    reference = float(np.sqrt(np.mean(analysis.samples.astype(np.float64) ** 2)))
+    return float(np.clip(rms / (reference * 2.7 + 1e-8), 0.0, 1.0))
+
+
+def create_video(
+    analysis: AudioAnalysis, track_bytes: bytes, output_path: Path, *, fragment: AudioFragment | None = None
+):
+    try:
+        ffmpeg = _ffmpeg_path()
+    except FileNotFoundError as error:
+        raise RuntimeError("FFmpeg ещё не установлен. Перезапусти приложение или повтори шаг установки.") from error
+
+    fragment = fragment or select_fragment(analysis, VIDEO_SECONDS)
+    start, end = fragment.start_seconds, fragment.end_seconds
+    excerpt_seconds = end - start
+    excerpt = fragment.samples_from(analysis)
+    audio = np.clip(excerpt * 0.97, -1.0, 1.0)
+    audio = np.column_stack((audio, audio)).astype(np.float32)
+    video_duration = min(len(audio) / analysis.sample_rate, excerpt_seconds)
+    if video_duration <= 0:
+        raise RuntimeError("В треке не удалось найти подходящий фрагмент.")
+
+    samples = np.zeros_like(audio)
+    beat_times = np.asarray(analysis.beat_times)
+    for beat_time in beat_times:
+        local_time = beat_time - start
+        if 0 <= local_time < video_duration:
+            center = int(local_time * analysis.sample_rate)
+            left = max(0, center - 1400)
+            right = min(len(samples), center + 9800)
+            if right > left:
+                envelope = np.exp(-np.linspace(0, 9.0, right - left, dtype=np.float32))
+                samples[left:right, :] += (0.18 * envelope[:, None]).astype(np.float32)
+    audio = np.clip(audio + samples, -1.0, 1.0)
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with TemporaryDirectory(prefix="ai_music_animator_") as temporary_directory:
+            temporary = Path(temporary_directory)
+            input_audio = temporary / "track.wav"
+            rendered_video = temporary / "visual.mp4"
+            final_temporary = temporary / "final.mp4"
+            import soundfile as sf
+
+            sf.write(input_audio, audio, analysis.sample_rate, subtype="PCM_16")
+            frame_count = math.ceil(video_duration * FPS)
+            with rendered_video.open("wb") as video_output:
+                process = Popen(
+                    [
+                        str(ffmpeg),
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-y",
+                        "-f",
+                        "rawvideo",
+                        "-pix_fmt",
+                        "rgb24",
+                        "-s:v",
+                        f"{WIDTH}x{HEIGHT}",
+                        "-r",
+                        str(FPS),
+                        "-i",
+                        "pipe:0",
+                        "-an",
+                        "-vf",
+                        f"scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:flags=lanczos",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "ultrafast",
+                        "-crf",
+                        "21",
+                        "-pix_fmt",
+                        "yuv420p",
+                        "-threads",
+                        "2",
+                        "-f",
+                        "mp4",
+                        "-movflags",
+                        "+faststart",
+                        str(rendered_video),
+                    ],
+                    stdin=PIPE,
+                    stderr=PIPE,
+                )
+                for frame_index in range(frame_count):
+                    position = min(video_duration, frame_index / FPS)
+                    source_position = start + position
+                    strength = _beat_strength(analysis, source_position)
+                    frame = render_frame(position, strength, analysis.tempo_bpm)
+                    try:
+                        process.stdin.write(frame.tobytes())
+                    except (BrokenPipeError, OSError) as error:
+                        stderr = process.stderr.read()
+                        process.wait()
+                        raise RuntimeError(
+                            f"FFmpeg остановился во время создания видео: "
+                            f"{stderr.decode('utf-8', errors='replace')[-700:]}"
+                        ) from error
+                    if frame_index % 20 == 19 or frame_index + 1 == frame_count:
+                        yield round((frame_index + 1) / frame_count * 100)
+                process.stdin.close()
+                stderr = process.stderr.read()
+                return_code = process.wait()
+                if return_code:
+                    raise CalledProcessError(return_code, "ffmpeg", stderr=stderr)
+
+            run(
+                [
+                    str(ffmpeg),
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-i",
+                    str(rendered_video),
+                    "-i",
+                    str(input_audio),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "1:a:0",
+                    "-t",
+                    f"{video_duration:.5f}",
+                    "-c:v",
+                    "copy",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-af",
+                    "afade=t=in:st=0:d=0.25,afade=t=out:st=" + f"{max(0, video_duration - 0.35):.3f}" + ":d=0.35",
+                    "-movflags",
+                    "+faststart",
+                    str(final_temporary),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            output_path.write_bytes(final_temporary.read_bytes())
+    except (OSError, ValueError, CalledProcessError) as error:
+        details = getattr(error, "stderr", b"")
+        if isinstance(details, bytes):
+            details = details.decode("utf-8", errors="replace")
+        reason = str(details).strip() or str(error)
+        raise RuntimeError(f"Не удалось создать видео. {reason[-900:]}") from error
+
+    create_video.last_result = VideoResult(output_path, video_duration, start, end)
+
+
+create_video.last_result: VideoResult | None = None
