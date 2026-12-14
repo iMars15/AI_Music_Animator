@@ -71,7 +71,7 @@ npm run dev
 npm run desktop:dev
 ```
 
-## Сборка Windows-установщика
+## Сборка Windows-установщика (скоро доведу до ума)
 
 Запускай сборку на Windows x64. Она использует PyInstaller для упаковки Python backend и electron-builder с NSIS для создания установщика.
 
